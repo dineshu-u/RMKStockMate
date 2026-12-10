@@ -263,17 +263,6 @@ const ItemName = styled.span`
   gap: 8px;
 `;
 
-const UnitBadge = styled.span`
-  font-size: 0.76rem;
-  color: #ffffff;
-  background: #103b5c;
-  border-radius: 4px;
-  padding: 2px 7px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-`;
-
 const ItemQuantity = styled.span`
   font-size: 1.05rem;
   font-weight: 600;
@@ -459,7 +448,6 @@ const EventDetail = () => {
                       <ItemRow key={itemIdx}>
                         <ItemName>
                           <span>{item.name}</span>
-                          {item.unit && <UnitBadge>{item.unit}</UnitBadge>}
                         </ItemName>
                         <ItemQuantity>{item.quantity}</ItemQuantity>
                       </ItemRow>

@@ -7,8 +7,8 @@ const router = express.Router();
 // ---------------------------------------------------------------------------
 // Event item catalogue
 //
-//   GET  /eventItems        -> { items: [{ id, name, unit }] }
-//   POST /eventItems        -> { item: { id, name, unit } }
+//   GET  /eventItems        -> { items: [{ id, name }] }
+//   POST /eventItems        -> { item: { id, name } }
 //
 // URL convention: this project mounts routers at bare prefixes (server.js:
 // /addItems, /attendance, /event, ...) and the frontend targets
@@ -22,12 +22,18 @@ const router = express.Router();
 // inventory.
 // ---------------------------------------------------------------------------
 
-const SELECT_COLUMNS = 'id, name, unit';
+const SELECT_COLUMNS = 'id, name';
+
+// Units are no longer part of an event item, so they are neither required on
+// create nor returned to the client. `event_items.unit` still exists as a
+// NOT NULL column (migration 003) that nothing reads any more, so creates store
+// an empty string; that keeps inserts working on databases migrated before the
+// unit was dropped from the form.
+const LEGACY_UNIT_VALUE = '';
 
 const toResponseItem = (row) => ({
   id: row.id,
   name: row.name,
-  unit: row.unit,
 });
 
 // Case/accent-insensitive by virtue of the utf8mb4_0900_ai_ci collation on the
@@ -69,31 +75,26 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ message: validation.message });
   }
 
-  const { name, unit } = validation;
+  const { name } = validation;
 
   try {
-    // Fast path: an equivalent name already exists -> return it untouched. The
-    // existing unit is never overwritten; a differing unit is reported instead.
+    // Fast path: an equivalent name already exists -> return it untouched.
     const existing = await findExistingByName(name);
     if (existing) {
       return res.status(200).json({
-        message:
-          existing.unit === unit
-            ? `"${existing.name}" is already in the event item list.`
-            : `"${existing.name}" is already in the event item list with unit "${existing.unit}".`,
+        message: `"${existing.name}" is already in the event item list.`,
         item: existing,
         duplicate: true,
-        unitMismatch: existing.unit !== unit,
       });
     }
 
     const [result] = await db
       .promise()
-      .query('INSERT INTO event_items (name, unit) VALUES (?, ?)', [name, unit]);
+      .query('INSERT INTO event_items (name, unit) VALUES (?, ?)', [name, LEGACY_UNIT_VALUE]);
 
     return res.status(201).json({
       message: `"${name}" was added to the event item list.`,
-      item: { id: result.insertId, name, unit },
+      item: { id: result.insertId, name },
       duplicate: false,
     });
   } catch (error) {
@@ -107,7 +108,6 @@ router.post('/', async (req, res) => {
             message: `"${existing.name}" is already in the event item list.`,
             item: existing,
             duplicate: true,
-            unitMismatch: existing.unit !== unit,
           });
         }
       } catch (lookupError) {

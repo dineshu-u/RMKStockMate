@@ -44,21 +44,14 @@ const isPositiveNumberString = (value) => {
   return Number.isFinite(num) && num > 0;
 };
 
-// Event meal items may now carry the catalogue id and the item's unit
-// (meal_details is a JSON column, so this is additive). Both are optional so
-// payloads written before the event item catalogue existed - and the historical
-// rows already in the table - remain valid; when present they must be sane.
-const MAX_UNIT_LENGTH = 50;
-
+// Event meal items may carry the catalogue id (meal_details is a JSON column,
+// so this is additive). It is optional so payloads written before the event item
+// catalogue existed - and the historical rows already in the table - remain
+// valid; when present it must be sane.
 const isOptionalItemId = (value) => {
   if (value === undefined || value === null || value === '') return true;
   const num = Number(value);
   return Number.isInteger(num) && num > 0;
-};
-
-const isOptionalUnit = (value) => {
-  if (value === undefined || value === null || value === '') return true;
-  return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= MAX_UNIT_LENGTH;
 };
 
 // Returns { valid: true, day } or { valid: false, message }.
@@ -138,7 +131,7 @@ const validateEventPayload = (body) => {
       if (!String(item.name ?? '').trim()) {
         return { valid: false, message: `${itemLabel}.name is required.` };
       }
-      if (!isPositiveNumberString(item.quantity)) {
+      if (String(item.quantity ?? '').trim() !== '' && !isPositiveNumberString(item.quantity)) {
         return {
           valid: false,
           message: `${itemLabel}.quantity must be a positive number.`,
@@ -156,12 +149,6 @@ const validateEventPayload = (body) => {
           message: `${itemLabel}.itemId must be a positive integer when provided.`,
         };
       }
-      if (!isOptionalUnit(item.unit)) {
-        return {
-          valid: false,
-          message: `${itemLabel}.unit must be a non-empty string of ${MAX_UNIT_LENGTH} characters or fewer when provided.`,
-        };
-      }
     }
   }
 
@@ -169,4 +156,4 @@ const validateEventPayload = (body) => {
   return { valid: true, day: submittedDay || weekdayFromDate(event_date), institution: normalizedInstitution };
 };
 
-module.exports = { validateEventPayload, MEAL_TYPES, ITEM_TYPES, MAX_UNIT_LENGTH, weekdayFromDate };
+module.exports = { validateEventPayload, MEAL_TYPES, ITEM_TYPES, weekdayFromDate };

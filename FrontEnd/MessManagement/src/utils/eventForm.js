@@ -29,28 +29,6 @@ export const INSTITUTIONS = [
 export const MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snacks', 'Beverages'];
 export const ITEM_TYPES = ['Veg', 'Non-Veg', 'Common'];
 
-// Controlled unit list – must stay in sync with BackEnd/utils/eventItems.js UNITS.
-export const EVENT_ITEM_UNITS = [
-  'kg',
-  'g',
-  'quintal',
-  'l',
-  'ml',
-  'nos',
-  'piece',
-  'dozen',
-  'packet',
-  'box',
-  'tin',
-  'bottle',
-  'can',
-  'sachet',
-  'bunch',
-  'bundle',
-  'plate',
-  'cup',
-];
-
 // Endpoints used by the form.
 //  - /attendance/config -> { institutions: [{ id, name, categories }] }
 //  - /eventItems        -> { items: [{ id, name }] }  (event item catalogue)
@@ -214,8 +192,7 @@ export const normalizeEventItems = (payload) => {
     if (!Number.isInteger(id) || id <= 0 || !name) return;
     if (seen.has(id)) return;
     seen.add(id);
-    const unit = String(entry.unit ?? '').trim().toLowerCase() || null;
-    items.push({ id, name, unit });
+    items.push({ id, name });
   });
   return items.sort((a, b) => a.name.localeCompare(b.name));
 };
@@ -240,11 +217,10 @@ export const findEventItemByName = (items, name) => {
 // New event item draft (inline "+ Add ..." form)
 // ---------------------------------------------------------------------------
 
-// Returns { valid, errors, name, unit } for a draft, mirroring the server rules.
-export const validateEventItemDraft = ({ name, unit }) => {
-  const errors = { name: '', unit: '' };
+// Returns { valid, errors, name } for a draft, mirroring the server rules.
+export const validateEventItemDraft = ({ name }) => {
+  const errors = { name: '' };
   const cleanName = normalizeItemName(name);
-  const cleanUnit = String(unit ?? '').trim().toLowerCase();
 
   if (!cleanName) {
     errors.name = 'Item name is required.';
@@ -252,14 +228,7 @@ export const validateEventItemDraft = ({ name, unit }) => {
     errors.name = `Item name must be ${MAX_ITEM_NAME_LENGTH} characters or fewer.`;
   }
 
-  if (!cleanUnit) {
-    errors.unit = 'Unit is required.';
-  } else if (!EVENT_ITEM_UNITS.includes(cleanUnit)) {
-    errors.unit = 'Please select a valid unit.';
-  }
-
-  const valid = !errors.name && !errors.unit;
-  return { valid, errors, name: cleanName, unit: cleanUnit };
+  return { valid: !errors.name, errors, name: cleanName };
 };
 
 // ---------------------------------------------------------------------------
@@ -371,11 +340,10 @@ export const validateEventForm = (
       } else if (allowedItemIds && !allowedItemIds.has(itemId)) {
         itemErrors.name = 'Select an item from the event item list.';
       }
-      itemErrors.quantity = validateQuantity(item.quantity);
       if (!ITEM_TYPES.includes(item.type)) {
         itemErrors.type = 'Select a type.';
       }
-      if (itemErrors.name || itemErrors.quantity || itemErrors.type) {
+      if (itemErrors.name || itemErrors.type) {
         mealErrors.items[item.uid] = itemErrors;
         pick(section.uid);
       }

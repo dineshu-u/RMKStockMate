@@ -13,13 +13,11 @@ import {
   INSTITUTIONS,
   MEAL_TYPES,
   ITEM_TYPES,
-  EVENT_ITEM_UNITS,
   INSTITUTION_ENDPOINT,
   EVENT_ITEM_ENDPOINT,
   createMealSection,
   deriveDayFromDate,
   sanitizePeopleInput,
-  sanitizeQuantityInput,
   addMeal,
   updateMeal,
   removeMeal,
@@ -196,7 +194,7 @@ const ItemCount = styled.span`
 const ItemGrid = styled.div`
   display: grid;
   grid-template-columns:
-    minmax(0, 3fr) minmax(110px, 1.1fr) minmax(140px, 1.2fr)
+    minmax(0, 3fr) minmax(140px, 1.2fr)
     130px;
   gap: 12px;
   align-items: center;
@@ -478,7 +476,7 @@ const AddEvent = () => {
     () =>
       eventItems.map((item) => ({
         value: String(item.id),
-        label: item.unit ? `${item.name} (${item.unit})` : item.name,
+        label: item.name,
       })),
     [eventItems]
   );
@@ -554,8 +552,7 @@ const AddEvent = () => {
       mealUid,
       itemUid,
       name: normalizeItemName(query),
-      unit: '',
-      errors: { name: '', unit: '' },
+      errors: { name: '' },
       saving: false,
       error: '',
     });
@@ -568,7 +565,7 @@ const AddEvent = () => {
   const handleSaveNewItem = async () => {
     if (!addItemDraft || addItemDraft.saving) return;
 
-    const validation = validateEventItemDraft({ name: addItemDraft.name, unit: addItemDraft.unit });
+    const validation = validateEventItemDraft({ name: addItemDraft.name });
     if (!validation.valid) {
       setAddItemDraft((prev) => (prev ? { ...prev, errors: validation.errors } : prev));
       return;
@@ -579,7 +576,6 @@ const AddEvent = () => {
     try {
       const response = await axios.post(`${API_URL}${EVENT_ITEM_ENDPOINT}`, {
         name: validation.name,
-        unit: validation.unit,
       });
 
       const created = normalizeEventItems({ items: [response.data?.item] })[0];
@@ -627,7 +623,7 @@ const AddEvent = () => {
   const handleDeleteItem = (mealUid, itemUid) => {
     const meal = mealSections.find((s) => s.uid === mealUid);
     const item = meal?.items.find((i) => i.uid === itemUid);
-    if (item && (item.itemId || item.quantity)) {
+    if (item && item.itemId) {
       if (!window.confirm('Remove this item from the meal?')) return;
     }
     setMealSections((prev) => removeItem(prev, mealUid, itemUid));
@@ -636,7 +632,7 @@ const AddEvent = () => {
   const handleDeleteMeal = (mealUid) => {
     const meal = mealSections.find((s) => s.uid === mealUid);
     const hasData =
-      !!meal && (!!meal.mealType || meal.items.some((item) => item.itemId || item.quantity));
+      !!meal && (!!meal.mealType || meal.items.some((item) => item.itemId));
     if (hasData && !window.confirm('Delete this meal and all its items?')) return;
     setMealSections((prev) => removeMeal(prev, mealUid));
   };
@@ -868,7 +864,6 @@ const AddEvent = () => {
                 {mealSection.items.length > 0 && (
                   <ItemGridHead aria-hidden="true">
                     <span>Item</span>
-                    <span>Quantity</span>
                     <span>Type</span>
                     <span />
                   </ItemGridHead>
@@ -900,29 +895,6 @@ const AddEvent = () => {
                           describedBy={itemErrors?.name ? `item-name-error-${base}` : undefined}
                         />
                         <ItemError id={`item-name-error-${base}`} message={itemErrors?.name} />
-                      </Cell>
-
-                      <Cell>
-                        <CellLabel htmlFor={`item-qty-${base}`}>Quantity *</CellLabel>
-                        <Input
-                          id={`item-qty-${base}`}
-                          type="number"
-                          min="0"
-                          step="any"
-                          inputMode="decimal"
-                          value={item.quantity}
-                          onChange={(e) => {
-                            const quantity = sanitizeQuantityInput(e.target.value);
-                            setMealSections((prev) =>
-                              updateItem(prev, mealSection.uid, item.uid, { quantity })
-                            );
-                          }}
-                          aria-invalid={itemErrors?.quantity ? true : undefined}
-                          aria-describedby={
-                            itemErrors?.quantity ? `item-qty-error-${base}` : undefined
-                          }
-                        />
-                        <ItemError id={`item-qty-error-${base}`} message={itemErrors?.quantity} />
                       </Cell>
 
                       <Cell>
@@ -1031,34 +1003,6 @@ const AddEvent = () => {
                 aria-describedby={addItemDraft.errors.name ? 'new-item-name-error' : undefined}
               />
               <ItemError id="new-item-name-error" message={addItemDraft.errors.name} />
-            </FormGroup>
-
-            <FormGroup>
-              <Label htmlFor="new-item-unit">Unit *</Label>
-              <Select
-                id="new-item-unit"
-                value={addItemDraft.unit}
-                onChange={(e) =>
-                  setAddItemDraft((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          unit: e.target.value,
-                          error: '',
-                          errors: { ...prev.errors, unit: '' },
-                        }
-                      : prev
-                  )
-                }
-                aria-invalid={addItemDraft.errors.unit ? true : undefined}
-                aria-describedby={addItemDraft.errors.unit ? 'new-item-unit-error' : undefined}
-              >
-                <option value="">Select a unit…</option>
-                {EVENT_ITEM_UNITS.map((u) => (
-                  <option key={u} value={u}>{u}</option>
-                ))}
-              </Select>
-              <ItemError id="new-item-unit-error" message={addItemDraft.errors.unit} />
             </FormGroup>
 
             {addItemDraft.error && <ItemError id="new-item-error" message={addItemDraft.error} />}
