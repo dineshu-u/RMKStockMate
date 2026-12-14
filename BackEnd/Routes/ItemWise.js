@@ -881,47 +881,74 @@ async function generateComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2,
             }
           }
         } else if (isDaily && dailyData) {
-          // DAY WISE COMPARISON VIEW
-          const periods = [
-            { title: p1Label, rows: dailyData.period1 || [] },
-            { title: p2Label, rows: dailyData.period2 || [] }
-          ];
+          // DAY WISE COMPARISON VIEW (Side-by-side Period 1 vs Period 2)
+          const p1Days = dailyData.period1 || [];
+          const p2Days = dailyData.period2 || [];
+          const maxDays = Math.max(p1Days.length, p2Days.length);
+          const dailyColWidths = [44, 62, 54, 54, 54, 54, 58, 62, 54, 54, 54, 54, 58]; // sums to 762pt
+          const startX = 40;
+          const dailyRowH = 22;
 
-          for (let pIdx = 0; pIdx < periods.length; pIdx++) {
-            const periodBlock = periods[pIdx];
-            ensureSpace(rowHeight * 2 + 40);
-            doc.fontSize(11).font('Helvetica-Bold').fillColor(RMK_DARK).text(periodBlock.title);
-            doc.moveDown(0.3);
+          const drawDailyRow = (cells, { bold = false, bgColor = RMK_WHITE, fontColor = '#1e293b', fontSize = 8.5, isHeader = false } = {}) => {
+            const y = doc.y;
+            let x = startX;
+            doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize);
 
-            drawRow(['Day', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total Issued'], {
-              bold: true,
-              bgColor: RMK_DARK,
-              fontColor: RMK_WHITE,
-              fontSize: 10,
-              isHeader: true
-            });
-
-            for (let dIdx = 0; dIdx < periodBlock.rows.length; dIdx++) {
-              const dayRow = periodBlock.rows[dIdx];
-              ensureSpace(rowHeight + 10);
-              drawRow([
-                `Day ${dayRow.dayIndex} (${dayRow.date})`,
-                fmt(dayRow.RMK_quantity),
-                fmt(dayRow.RMD_quantity),
-                fmt(dayRow.RMKCET_quantity),
-                fmt(dayRow.RMKSCHOOL_quantity),
-                fmt(dayRow.Issued_quantity)
-              ], {
-                bold: false,
-                bgColor: dIdx % 2 === 0 ? RMK_LIGHT_BG : RMK_WHITE,
-                fontColor: '#1e293b',
-                fontSize: 10
+            for (let c = 0; c < cells.length; c++) {
+              const w = dailyColWidths[c];
+              doc.rect(x, y, w, dailyRowH).fill(bgColor);
+              doc.rect(x, y, w, dailyRowH).strokeColor(c === 1 || c === 7 ? '#94a3b8' : '#cbd5e1').lineWidth(c === 1 || c === 7 ? 1 : 0.5).stroke();
+              doc.fillColor(fontColor).text(String(cells[c]), x + 3, y + 6, {
+                width: w - 6,
+                align: c === 0 || c === 1 || c === 7 ? 'left' : 'right',
+                lineBreak: false
               });
+              x += w;
             }
+            doc.y = y + dailyRowH;
+          };
 
-            if (pIdx === 0) {
-              doc.moveDown(0.8);
+          ensureSpace(dailyRowH * 3 + 30);
+          doc.fontSize(9.5).font('Helvetica-Bold').fillColor('#334155')
+            .text(`${p1Label}   |   ${p2Label}`);
+          doc.moveDown(0.3);
+
+          drawDailyRow(
+            ['Day', 'P1 Date', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total', 'P2 Date', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total'],
+            { bold: true, bgColor: RMK_DARK, fontColor: RMK_WHITE, fontSize: 8.5, isHeader: true }
+          );
+
+          for (let dIdx = 0; dIdx < maxDays; dIdx++) {
+            if (doc.y + dailyRowH > doc.page.height - 40) {
+              doc.addPage();
+              drawHeader();
+              drawDailyRow(
+                ['Day', 'P1 Date', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total', 'P2 Date', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total'],
+                { bold: true, bgColor: RMK_DARK, fontColor: RMK_WHITE, fontSize: 8.5, isHeader: true }
+              );
             }
+            const d1 = p1Days[dIdx];
+            const d2 = p2Days[dIdx];
+            drawDailyRow([
+              `Day ${dIdx + 1}`,
+              d1 ? d1.date : '-',
+              d1 ? fmt(d1.RMK_quantity) : '-',
+              d1 ? fmt(d1.RMD_quantity) : '-',
+              d1 ? fmt(d1.RMKCET_quantity) : '-',
+              d1 ? fmt(d1.RMKSCHOOL_quantity) : '-',
+              d1 ? fmt(d1.Issued_quantity) : '-',
+              d2 ? d2.date : '-',
+              d2 ? fmt(d2.RMK_quantity) : '-',
+              d2 ? fmt(d2.RMD_quantity) : '-',
+              d2 ? fmt(d2.RMKCET_quantity) : '-',
+              d2 ? fmt(d2.RMKSCHOOL_quantity) : '-',
+              d2 ? fmt(d2.Issued_quantity) : '-'
+            ], {
+              bold: false,
+              bgColor: dIdx % 2 === 0 ? RMK_LIGHT_BG : RMK_WHITE,
+              fontColor: '#1e293b',
+              fontSize: 8.5
+            });
           }
         } else {
           // AGGREGATE VIEW (existing logic)

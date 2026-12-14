@@ -10,9 +10,9 @@ import { useLocation } from 'react-router-dom';
 import dayjs from 'dayjs';
 
 const Container = styled.div`
-  max-width: 1250px;
+  max-width: 98vw;
   margin: 0 auto;
-  padding: 10px 15px 40px;
+  padding: 10px 12px 40px;
 
   @media print {
     margin: 10px;
@@ -1003,57 +1003,77 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                        ))}
                      </>
                    ) : dailyView && dailyData ? (
-                     <>
-                       {[
-                         { title: `Period 1 (${p1Label})`, rows: dailyData.period1 || [] },
-                         { title: `Period 2 (${p2Label})`, rows: dailyData.period2 || [] }
-                       ].map((periodBlock, pIdx) => (
-                         <MonthlySection key={pIdx}>
-                           <MonthlyHeader>
-                             <h3>{periodBlock.title}</h3>
-                           </MonthlyHeader>
-                           <TableWrapper>
-                             <ItemTable>
-                               <thead>
+                     <TableWrapper style={{ overflowX: 'auto' }}>
+                       <ItemTable style={{ fontSize: '12.5px' }}>
+                         <thead>
+                           <tr>
+                             <th rowSpan="2" style={{ width: '70px', verticalAlign: 'middle', textAlign: 'left', padding: '8px 8px', whiteSpace: 'nowrap' }}>Day</th>
+                             <th colSpan="6" style={{ textAlign: 'center', padding: '7px 6px', borderLeft: '2px solid #94a3b8' }}>
+                               Period 1 ({p1Label})
+                             </th>
+                             <th colSpan="6" style={{ textAlign: 'center', padding: '7px 6px', borderLeft: '2px solid #94a3b8' }}>
+                               Period 2 ({p2Label})
+                             </th>
+                           </tr>
+                           <tr>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap', borderLeft: '2px solid #94a3b8' }}>Date</th>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>RMKEC</th>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>RMDEC</th>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>RMKCET</th>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>Schools</th>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>Total</th>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap', borderLeft: '2px solid #94a3b8' }}>Date</th>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>RMKEC</th>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>RMDEC</th>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>RMKCET</th>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>Schools</th>
+                             <th style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>Total</th>
+                           </tr>
+                         </thead>
+                         <tbody>
+                           {(() => {
+                             const p1Days = dailyData.period1 || [];
+                             const p2Days = dailyData.period2 || [];
+                             const maxDays = Math.max(p1Days.length, p2Days.length);
+                             if (maxDays === 0) {
+                               return (
                                  <tr>
-                                   <th style={{ width: '24%' }}>Day</th>
-                                   <th>RMKEC</th>
-                                   <th>RMDEC</th>
-                                   <th>RMKCET</th>
-                                   <th>Schools</th>
-                                   <th>Total Issued</th>
+                                   <td colSpan="13" style={{ textAlign: 'center', color: '#64748b', padding: '12px' }}>
+                                     No days in selected range
+                                   </td>
                                  </tr>
-                               </thead>
-                               <tbody>
-                                 {periodBlock.rows.length > 0 ? (
-                                   periodBlock.rows.map((dayRow, dIdx) => (
-                                     <tr
-                                       key={dayRow.date || dIdx}
-                                       style={{ backgroundColor: dIdx % 2 === 0 ? '#f1f5f9' : '#ffffff' }}
-                                     >
-                                       <td style={{ textAlign: 'left', fontWeight: '500' }}>
-                                         {`Day ${dayRow.dayIndex} (${dayRow.date})`}
-                                       </td>
-                                       <td>{formatNumber(dayRow.RMK_quantity)}</td>
-                                       <td>{formatNumber(dayRow.RMD_quantity)}</td>
-                                       <td>{formatNumber(dayRow.RMKCET_quantity)}</td>
-                                       <td>{formatNumber(dayRow.RMKSCHOOL_quantity)}</td>
-                                       <td style={{ fontWeight: '600' }}>{formatNumber(dayRow.Issued_quantity)}</td>
-                                     </tr>
-                                   ))
-                                 ) : (
-                                   <tr>
-                                     <td colSpan="6" style={{ textAlign: 'center', color: '#64748b' }}>
-                                       No days in selected range
-                                     </td>
-                                   </tr>
-                                 )}
-                               </tbody>
-                             </ItemTable>
-                           </TableWrapper>
-                         </MonthlySection>
-                       ))}
-                     </>
+                               );
+                             }
+                             return Array.from({ length: maxDays }, (_, dIdx) => {
+                               const d1 = p1Days[dIdx];
+                               const d2 = p2Days[dIdx];
+                               return (
+                                 <tr
+                                   key={dIdx}
+                                   style={{ backgroundColor: dIdx % 2 === 0 ? '#f1f5f9' : '#ffffff' }}
+                                 >
+                                   <td style={{ textAlign: 'left', fontWeight: '600', padding: '6px 8px', whiteSpace: 'nowrap' }}>
+                                     {`Day ${dIdx + 1}`}
+                                   </td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap', borderLeft: '2px solid #cbd5e1' }}>{d1 ? d1.date : '-'}</td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>{d1 ? formatNumber(d1.RMK_quantity) : '-'}</td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>{d1 ? formatNumber(d1.RMD_quantity) : '-'}</td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>{d1 ? formatNumber(d1.RMKCET_quantity) : '-'}</td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>{d1 ? formatNumber(d1.RMKSCHOOL_quantity) : '-'}</td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap', fontWeight: '600' }}>{d1 ? formatNumber(d1.Issued_quantity) : '-'}</td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap', borderLeft: '2px solid #cbd5e1' }}>{d2 ? d2.date : '-'}</td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>{d2 ? formatNumber(d2.RMK_quantity) : '-'}</td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>{d2 ? formatNumber(d2.RMD_quantity) : '-'}</td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>{d2 ? formatNumber(d2.RMKCET_quantity) : '-'}</td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap' }}>{d2 ? formatNumber(d2.RMKSCHOOL_quantity) : '-'}</td>
+                                   <td style={{ padding: '6px 6px', whiteSpace: 'nowrap', fontWeight: '600' }}>{d2 ? formatNumber(d2.Issued_quantity) : '-'}</td>
+                                 </tr>
+                               );
+                             });
+                           })()}
+                         </tbody>
+                       </ItemTable>
+                     </TableWrapper>
                    ) : (
                     // Regular Aggregate View
                     <>

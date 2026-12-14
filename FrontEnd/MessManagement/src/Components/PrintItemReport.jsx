@@ -394,6 +394,7 @@ const PrintItemReport = () => {
         <ReactToPrint
           trigger={() => <PrintButton>Print Item Comparison</PrintButton>}
           content={() => contentRef.current}
+          pageStyle="@page { size: landscape; margin: 10mm; }"
         />
         <ExportButton onClick={handleExport}>Export to Excel</ExportButton>
         <SendButton onClick={openSendModal} disabled={isSending}>Send Report</SendButton>
