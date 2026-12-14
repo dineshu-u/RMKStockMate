@@ -269,7 +269,8 @@ const PrintItemReport = () => {
       t1: toDate1,
       f2: fromDate2,
       t2: toDate2,
-      monthlyView: false
+      monthlyView: false,
+      dailyView: false
     };
   };
 
@@ -333,7 +334,7 @@ const PrintItemReport = () => {
     }
 
     const reportData = getReportData();
-    const { f1, t1, f2, t2, monthlyView } = reportData;
+    const { f1, t1, f2, t2, monthlyView, dailyView } = reportData;
 
     if (!f1 || !t1 || !f2 || !t2) {
       toast.error('Date ranges not available');
@@ -352,7 +353,8 @@ const PrintItemReport = () => {
         tdate1: t1,
         fdate2: f2,
         tdate2: t2,
-        monthly: monthlyView
+        monthly: monthlyView,
+        daily: dailyView
       };
 
       await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/item/send-report`, params);

@@ -271,6 +271,76 @@ async function buildMonthlyComparison(item, fdate1, tdate1, fdate2, tdate2) {
   return monthlyComparison;
 }
 
+// Helper function to generate every YYYY-MM-DD date string between fdate and tdate inclusive
+function buildDaySequence(fdate, tdate) {
+  const days = [];
+  const start = new Date(`${fdate}T00:00:00Z`);
+  const end = new Date(`${tdate}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+    return days;
+  }
+  const current = new Date(start);
+  while (current <= end) {
+    days.push(current.toISOString().slice(0, 10));
+    current.setUTCDate(current.getUTCDate() + 1);
+  }
+  return days;
+}
+
+// Helper function to get daily dispatch metrics for a date range
+async function getDailyMetricsForRange(item, fdate, tdate) {
+  const [rows] = await db.promise().query(`
+    SELECT
+      DATE_FORMAT(date, '%Y-%m-%d') AS day,
+      COALESCE(SUM(RMK), 0) AS RMK,
+      COALESCE(SUM(RMD), 0) AS RMD,
+      COALESCE(SUM(RMKCET), 0) AS RMKCET,
+      COALESCE(SUM(RMKSCHOOL), 0) AS RMKSCHOOL
+    FROM dispatch1
+    WHERE item = ? AND date BETWEEN ? AND ?
+    GROUP BY DATE_FORMAT(date, '%Y-%m-%d')
+    ORDER BY day ASC
+  `, [item, fdate, tdate]);
+
+  const byDay = new Map();
+  for (const r of rows) {
+    byDay.set(r.day, {
+      RMK_quantity: Number(r.RMK || 0),
+      RMD_quantity: Number(r.RMD || 0),
+      RMKCET_quantity: Number(r.RMKCET || 0),
+      RMKSCHOOL_quantity: Number(r.RMKSCHOOL || 0)
+    });
+  }
+
+  return buildDaySequence(fdate, tdate).map((dateStr, idx) => {
+    const m = byDay.get(dateStr) || {
+      RMK_quantity: 0,
+      RMD_quantity: 0,
+      RMKCET_quantity: 0,
+      RMKSCHOOL_quantity: 0
+    };
+    const issued = m.RMK_quantity + m.RMD_quantity + m.RMKCET_quantity + m.RMKSCHOOL_quantity;
+    return {
+      dayIndex: idx + 1,
+      date: dateStr,
+      RMK_quantity: m.RMK_quantity,
+      RMD_quantity: m.RMD_quantity,
+      RMKCET_quantity: m.RMKCET_quantity,
+      RMKSCHOOL_quantity: m.RMKSCHOOL_quantity,
+      Issued_quantity: issued
+    };
+  });
+}
+
+// Helper function to build day-wise comparison for Period 1 and Period 2
+async function buildDailyComparison(itemName, fdate1, tdate1, fdate2, tdate2) {
+  const [period1, period2] = await Promise.all([
+    getDailyMetricsForRange(itemName, fdate1, tdate1),
+    getDailyMetricsForRange(itemName, fdate2, tdate2)
+  ]);
+  return { period1, period2 };
+}
+
 // Helper function to calculate item stats for an exact date range with accurate opening & closing stock
 async function getItemMetrics(item, fdate, tdate) {
   // 1. Inward Purchases for this date range [fdate, tdate]
@@ -373,8 +443,9 @@ async function getItemMetrics(item, fdate, tdate) {
 
 // Route to get item report (supports both single item and multi-item comparison)
 router.get('/report', async (req, res) => {
-  const { fdate1, tdate1, fdate2, tdate2, fdate, tdate, monthly } = req.query;
+  const { fdate1, tdate1, fdate2, tdate2, fdate, tdate, monthly, daily } = req.query;
   const isMonthly = monthly === 'true';
+  const isDaily = daily === 'true';
 
   // Normalize requested items list (supports items array, comma-separated items, or single item)
   let itemList = [];
@@ -432,6 +503,12 @@ router.get('/report', async (req, res) => {
           const monthlyComparison = await buildMonthlyComparison(itemName, fdate1, tdate1, fdate2, tdate2);
           baseResult.monthly = monthlyComparison;
         }
+
+        // Add daily breakdown if requested
+        if (isDaily) {
+          const dailyComparison = await buildDailyComparison(itemName, fdate1, tdate1, fdate2, tdate2);
+          baseResult.daily = dailyComparison;
+        }
         
         return baseResult;
       }));
@@ -440,6 +517,7 @@ router.get('/report', async (req, res) => {
         type: 'comparison',
         items: itemResults,
         isMonthly,
+        isDaily,
         // Backward compatibility fields for single-item consumers
         item: itemResults[0]?.item,
         period1: itemResults[0]?.period1,
@@ -471,7 +549,8 @@ router.post('/send-report', async (req, res) => {
       tdate1, 
       fdate2, 
       tdate2,
-      monthly
+      monthly,
+      daily
     } = req.body;
 
     // Validate required fields
@@ -500,6 +579,7 @@ router.post('/send-report', async (req, res) => {
     }
 
     const isMonthly = monthly === true || monthly === 'true';
+    const isDaily = daily === true || daily === 'true';
 
     // Generate report data for all items
     const reportData = [];
@@ -532,11 +612,17 @@ router.post('/send-report', async (req, res) => {
         itemData.monthly = monthlyComparison;
       }
 
+      // Add daily breakdown if requested
+      if (isDaily) {
+        const dailyComparison = await buildDailyComparison(itemName, fdate1, tdate1, fdate2, tdate2);
+        itemData.daily = dailyComparison;
+      }
+
       reportData.push(itemData);
     }
 
     // Generate PDF
-    const pdfBuffer = await generateComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2, isMonthly);
+    const pdfBuffer = await generateComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2, isMonthly, isDaily);
 
     // Send email
     await sendReportEmail(recipientEmail, subject, message, pdfBuffer, fdate1, tdate1, fdate2, tdate2);
@@ -550,7 +636,7 @@ router.post('/send-report', async (req, res) => {
 });
 
 // Generate PDF for Item Comparison Report - matches Print Item Comparison layout exactly
-async function generateComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2, isMonthly = false) {
+async function generateComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2, isMonthly = false, isDaily = false) {
   return new Promise((resolve, reject) => {
     try {
       const doc = new PDFDocument({ margin: 40, size: 'A4', layout: 'landscape' });
@@ -636,6 +722,7 @@ async function generateComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2,
         const p2 = data.period2;
         const diff = data.difference;
         const monthly = data.monthly || [];
+        const dailyData = data.daily || null;
 
         // Extract quantities for aggregate view
         const p1RMK = Number(p1.RMK_quantity || 0);
@@ -664,7 +751,7 @@ async function generateComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2,
         const p2Label = `Period 2 (${fdate2} to ${tdate2})`;
 
         // Item title - matches web ItemSectionHeader
-        ensureSpace(isMonthly && monthly.length > 0 ? 100 : 220);
+        ensureSpace((isMonthly && monthly.length > 0) || (isDaily && dailyData) ? 100 : 220);
         doc.fontSize(14).font('Helvetica-Bold').fillColor(RMK_DARK).text(`Item: ${data.item}`);
         doc.moveDown(0.5);
 
@@ -791,6 +878,49 @@ async function generateComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2,
             if (m < monthly.length - 1 && doc.y > doc.page.height - 100) {
               doc.addPage();
               drawHeader();
+            }
+          }
+        } else if (isDaily && dailyData) {
+          // DAY WISE COMPARISON VIEW
+          const periods = [
+            { title: p1Label, rows: dailyData.period1 || [] },
+            { title: p2Label, rows: dailyData.period2 || [] }
+          ];
+
+          for (let pIdx = 0; pIdx < periods.length; pIdx++) {
+            const periodBlock = periods[pIdx];
+            ensureSpace(rowHeight * 2 + 40);
+            doc.fontSize(11).font('Helvetica-Bold').fillColor(RMK_DARK).text(periodBlock.title);
+            doc.moveDown(0.3);
+
+            drawRow(['Day', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total Issued'], {
+              bold: true,
+              bgColor: RMK_DARK,
+              fontColor: RMK_WHITE,
+              fontSize: 10,
+              isHeader: true
+            });
+
+            for (let dIdx = 0; dIdx < periodBlock.rows.length; dIdx++) {
+              const dayRow = periodBlock.rows[dIdx];
+              ensureSpace(rowHeight + 10);
+              drawRow([
+                `Day ${dayRow.dayIndex} (${dayRow.date})`,
+                fmt(dayRow.RMK_quantity),
+                fmt(dayRow.RMD_quantity),
+                fmt(dayRow.RMKCET_quantity),
+                fmt(dayRow.RMKSCHOOL_quantity),
+                fmt(dayRow.Issued_quantity)
+              ], {
+                bold: false,
+                bgColor: dIdx % 2 === 0 ? RMK_LIGHT_BG : RMK_WHITE,
+                fontColor: '#1e293b',
+                fontSize: 10
+              });
+            }
+
+            if (pIdx === 0) {
+              doc.moveDown(0.8);
             }
           }
         } else {

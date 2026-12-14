@@ -561,6 +561,8 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
 
   // Monthly breakdown view
   const [monthlyView, setMonthlyView] = useState(false);
+  // Day-wise comparison view
+  const [dailyView, setDailyView] = useState(false);
 
   // Expose current dates and selected items to parent (PrintItemReport) via ref
   useImperativeHandle(ref, () => ({
@@ -569,10 +571,11 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
       t1: t1?.format('YYYY-MM-DD'),
       f2: f2?.format('YYYY-MM-DD'),
       t2: t2?.format('YYYY-MM-DD'),
-      monthlyView
+      monthlyView,
+      dailyView
     }),
     getSelectedItems: () => selectedItems
-  }), [f1, t1, f2, t2, monthlyView, selectedItems]);
+  }), [f1, t1, f2, t2, monthlyView, dailyView, selectedItems]);
 
   // Sync state whenever props or navigation state change
   useEffect(() => {
@@ -625,7 +628,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
   };
 
   // Fetch comparison data for all selected items in one API call
-  const fetchMultiItemComparison = (itemsToFetch = selectedItems, customF1 = f1, customT1 = t1, customF2 = f2, customT2 = t2, useMonthly = monthlyView) => {
+  const fetchMultiItemComparison = (itemsToFetch = selectedItems, customF1 = f1, customT1 = t1, customF2 = f2, customT2 = t2, useMonthly = monthlyView, useDaily = dailyView) => {
     if (!itemsToFetch || itemsToFetch.length === 0) {
       setValidationError('Please select at least one item.');
       setComparisonResults([]);
@@ -646,7 +649,8 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
       tdate1: tdate1Str,
       fdate2: fdate2Str,
       tdate2: tdate2Str,
-      monthly: useMonthly ? 'true' : 'false'
+      monthly: useMonthly ? 'true' : 'false',
+      daily: useDaily ? 'true' : 'false'
     };
 
     axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/item/report`, { params })
@@ -678,9 +682,9 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
   // Re-fetch whenever selectedItems list changes
   useEffect(() => {
     if (selectedItems.length > 0) {
-      fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, monthlyView);
+      fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, monthlyView, dailyView);
     }
-  }, [selectedItems, propF1, propT1, propF2, propT2, monthlyView]);
+  }, [selectedItems, propF1, propT1, propF2, propT2, monthlyView, dailyView]);
 
   const formatNumber = (num) => Number(num || 0).toFixed(2);
 
@@ -789,17 +793,34 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
               </DateFieldRow>
             </PeriodCard>
 
-            <ActionButton onClick={() => fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, false)}>
+            <ActionButton onClick={() => {
+              setMonthlyView(false);
+              setDailyView(false);
+              fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, false, false);
+            }}>
               Compare Periods
             </ActionButton>
             <ToggleButton 
               active={monthlyView} 
               onClick={() => {
-                setMonthlyView(!monthlyView);
-                fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, !monthlyView);
+                const nextMonthly = !monthlyView;
+                setMonthlyView(nextMonthly);
+                if (nextMonthly) setDailyView(false);
+                fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, nextMonthly, false);
               }}
             >
               {monthlyView ? '📅 Monthly Breakdown' : '📊 Monthly Breakdown'}
+            </ToggleButton>
+            <ToggleButton
+              active={dailyView}
+              onClick={() => {
+                const nextDaily = !dailyView;
+                setDailyView(nextDaily);
+                if (nextDaily) setMonthlyView(false);
+                fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, false, nextDaily);
+              }}
+            >
+              {dailyView ? '📆 Day Wise Comparison' : '📋 Day Wise Comparison'}
             </ToggleButton>
           </DatePickersRow>
         </LocalizationProvider>
@@ -844,6 +865,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
               const p2 = itemResult.period2 || {};
               const itemName = itemResult.item || `Item ${idx + 1}`;
               const monthlyData = itemResult.monthly || [];
+              const dailyData = itemResult.daily || null;
 
               const p1Label = p1.fromDate && p1.toDate ? `${p1.fromDate} to ${p1.toDate}` : `${p1FromStr} to ${p1ToStr}`;
               const p2Label = p2.fromDate && p2.toDate ? `${p2.fromDate} to ${p2.toDate}` : `${p2FromStr} to ${p2ToStr}`;
@@ -972,6 +994,58 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                                      <td style={{ color: diffColor(month.difference?.RMKCET_quantity) }}>{formatNumber(month.difference?.RMKCET_quantity)}</td>
                                      <td style={{ color: diffColor(month.difference?.RMKSCHOOL_quantity) }}>{formatNumber(month.difference?.RMKSCHOOL_quantity)}</td>
                                      <td style={{ color: diffColor(month.difference?.Issued_quantity) }}>{formatNumber(month.difference?.Issued_quantity)}</td>
+                                   </tr>
+                                 )}
+                               </tbody>
+                             </ItemTable>
+                           </TableWrapper>
+                         </MonthlySection>
+                       ))}
+                     </>
+                   ) : dailyView && dailyData ? (
+                     <>
+                       {[
+                         { title: `Period 1 (${p1Label})`, rows: dailyData.period1 || [] },
+                         { title: `Period 2 (${p2Label})`, rows: dailyData.period2 || [] }
+                       ].map((periodBlock, pIdx) => (
+                         <MonthlySection key={pIdx}>
+                           <MonthlyHeader>
+                             <h3>{periodBlock.title}</h3>
+                           </MonthlyHeader>
+                           <TableWrapper>
+                             <ItemTable>
+                               <thead>
+                                 <tr>
+                                   <th style={{ width: '24%' }}>Day</th>
+                                   <th>RMKEC</th>
+                                   <th>RMDEC</th>
+                                   <th>RMKCET</th>
+                                   <th>Schools</th>
+                                   <th>Total Issued</th>
+                                 </tr>
+                               </thead>
+                               <tbody>
+                                 {periodBlock.rows.length > 0 ? (
+                                   periodBlock.rows.map((dayRow, dIdx) => (
+                                     <tr
+                                       key={dayRow.date || dIdx}
+                                       style={{ backgroundColor: dIdx % 2 === 0 ? '#f1f5f9' : '#ffffff' }}
+                                     >
+                                       <td style={{ textAlign: 'left', fontWeight: '500' }}>
+                                         {`Day ${dayRow.dayIndex} (${dayRow.date})`}
+                                       </td>
+                                       <td>{formatNumber(dayRow.RMK_quantity)}</td>
+                                       <td>{formatNumber(dayRow.RMD_quantity)}</td>
+                                       <td>{formatNumber(dayRow.RMKCET_quantity)}</td>
+                                       <td>{formatNumber(dayRow.RMKSCHOOL_quantity)}</td>
+                                       <td style={{ fontWeight: '600' }}>{formatNumber(dayRow.Issued_quantity)}</td>
+                                     </tr>
+                                   ))
+                                 ) : (
+                                   <tr>
+                                     <td colSpan="6" style={{ textAlign: 'center', color: '#64748b' }}>
+                                       No days in selected range
+                                     </td>
                                    </tr>
                                  )}
                                </tbody>
