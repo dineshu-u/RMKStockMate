@@ -1,7 +1,7 @@
 @media (min-width: 1024px) {
     .grid-container {
       grid-template-columns: repeat(2, 1fr);
-      margin-top: 50px;
+      margin-top: 0;
     }
   }
   
@@ -32,10 +32,9 @@
   .home-grid-db {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
-    gap: 60px;
+    gap: 24px;
     width: 100%;
-    max-width: 1400px;
-    margin-bottom: 50px;
+    margin-bottom: 0;
   }
 
   .dropbutton {

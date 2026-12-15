@@ -8,29 +8,37 @@ import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
+import { thisMonthVsLastMonth, last7DaysVsPrevious7Days } from '../utils/reportDatePresets';
 
 const ReportsContainer = styled.div`
-  padding: 10px 20px 40px;
-  text-align: center;
+  padding: 0 0 20px;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
 `;
 
 const ReportsHeader = styled.h1`
-  margin-bottom: 20px;
+  margin-bottom: 8px;
   color: #164863;
   margin-top: 0px;
-  font-size: 2.1rem;
+  font-size: 2rem;
+  text-align: center;
+`;
+
+const ReportsIntro = styled.p`
+  margin: 0 0 8px;
+  text-align: center;
+  font-size: 16px;
+  color: #334155;
 `;
 
 const SectionTitle = styled.h2`
   width: 100%;
-  max-width: 950px;
   text-align: left;
   color: #164863;
-  font-size: 1.3rem;
-  margin: 25px 0 15px;
+  font-size: 22px;
+  margin: 20px 0 12px;
   padding-bottom: 6px;
   border-bottom: 2px solid #164863;
   display: flex;
@@ -41,9 +49,8 @@ const SectionTitle = styled.h2`
 const TwoColumnGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 25px;
+  gap: 20px;
   width: 100%;
-  max-width: 950px;
 
   @media (max-width: 868px) {
     grid-template-columns: 1fr;
@@ -65,9 +72,34 @@ const ReportCardContainer = styled.div`
 const ReportCardTitle = styled.h2`
   margin-bottom: 14px;
   color: #164863;
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 700;
   text-align: center;
+`;
+
+const PresetRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 14px;
+`;
+
+const PresetButton = styled.button`
+  flex: 1;
+  min-width: 220px;
+  background-color: #e6f0f5;
+  color: #164863;
+  border: 2px solid #164863;
+  padding: 10px 18px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+
+  &:hover {
+    background-color: #D0E8F0;
+  }
 `;
 
 const DatePickerContainer = styled.div`
@@ -78,6 +110,12 @@ const DatePickerContainer = styled.div`
 
   .MuiFormControl-root {
     margin-bottom: 10px;
+  }
+
+  .MuiInputBase-input,
+  .MuiInputLabel-root {
+    font-size: 16px;
+    color: #172b38;
   }
 `;
 
@@ -92,28 +130,28 @@ const PeriodBox = styled.div`
 
   h4 {
     margin: 0 0 6px;
-    font-size: 0.88rem;
+    font-size: 16px;
     color: #164863;
     font-weight: bold;
   }
 `;
 
 const FetchButton = styled.button`
-  background-color: #4CAF50;
+  /* Blue for view/navigation actions. */
+  background-color: #164863;
   color: white;
   border: none;
-  padding: 10px 22px;
-  border-radius: 6px;
+  padding: 12px 22px;
+  border-radius: 8px;
   cursor: pointer;
-  font-size: 0.95rem;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 600;
   transition: background-color 0.3s ease;
   width: 100%;
-  max-width: 220px;
   margin-top: auto;
 
   &:hover {
-    background-color: #45a049;
+    background-color: #0d3449;
   }
 `;
 
@@ -125,7 +163,7 @@ const SingleDateReportCard = ({ title, route, buttonText = "Fetch Report" }) => 
 
   const handleFetch = () => {
     if (!fromDate || !toDate) {
-      toast.error('Please select both From and To dates.');
+      toast.error('Please select both the From date and the To date.');
       return;
     }
 
@@ -170,7 +208,7 @@ const DualDateComparisonCard = ({ title, route, buttonText = "Compare Periods" }
 
   const handleFetch = () => {
     if (!fromDate1 || !toDate1 || !fromDate2 || !toDate2) {
-      toast.error('Please select exact From and To dates for both Period 1 and Period 2.');
+      toast.error('Please select all four dates — From and To for Period 1 and Period 2. Or use a quick preset above.');
       return;
     }
 
@@ -189,13 +227,28 @@ const DualDateComparisonCard = ({ title, route, buttonText = "Compare Periods" }
     });
   };
 
+  const applyPreset = (preset) => {
+    setFromDate1(preset.fromDate1);
+    setToDate1(preset.toDate1);
+    setFromDate2(preset.fromDate2);
+    setToDate2(preset.toDate2);
+  };
+
   return (
     <ReportCardContainer>
       <ReportCardTitle>{title}</ReportCardTitle>
+      <PresetRow>
+        <PresetButton type="button" onClick={() => applyPreset(thisMonthVsLastMonth())}>
+          This Month vs Last Month
+        </PresetButton>
+        <PresetButton type="button" onClick={() => applyPreset(last7DaysVsPrevious7Days())}>
+          Last 7 Days vs Previous 7 Days
+        </PresetButton>
+      </PresetRow>
       <DatePickerContainer>
         <LocalizationProvider dateAdapter={AdapterDayjs}>
           <PeriodBox>
-            <h4>Period 1 (Exact Date Range)</h4>
+            <h4>Period 1 (Older Period)</h4>
             <DemoContainer components={['DatePicker']}>
               <DatePicker
                 label="Period 1 From"
@@ -213,7 +266,7 @@ const DualDateComparisonCard = ({ title, route, buttonText = "Compare Periods" }
           </PeriodBox>
 
           <PeriodBox>
-            <h4>Period 2 (Exact Date Range)</h4>
+            <h4>Period 2 (Newer Period)</h4>
             <DemoContainer components={['DatePicker']}>
               <DatePicker
                 label="Period 2 From"
@@ -241,6 +294,7 @@ const Reports = () => {
     <>
       <ReportsContainer>
         <ReportsHeader>REPORTS DASHBOARD</ReportsHeader>
+        <ReportsIntro>Choose a report below, pick the dates (or use a quick preset), then click the blue button.</ReportsIntro>
 
         {/* 1. Comparison Reports Section (2 Columns: Row 1 = Item-wise & Category; Row 2 = Monthly Matrix) */}
         <SectionTitle>Comparison & Period Analysis Reports</SectionTitle>

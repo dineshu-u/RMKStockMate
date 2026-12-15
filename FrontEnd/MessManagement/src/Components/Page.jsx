@@ -7,8 +7,8 @@ import EventDetail from './EventDetail';
 const Container = styled.div`
   display: flex;
   flex-direction: column;
-  align-items: center;
-  margin-top: 20px;
+  align-items: stretch;
+  width: 100%;
 `;
 
 const ErrorMessage = styled.p`

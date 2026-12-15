@@ -329,8 +329,9 @@ const Modal = styled.div`
   background: white;
   border-radius: 12px;
   padding: 30px;
-  width: 90%;
-  max-width: 500px;
+  width: 92%;
+  max-width: 560px;
+  box-sizing: border-box;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
 `;
 
@@ -356,6 +357,34 @@ const FormGroup = styled.div`
   }
 
   textarea { resize: vertical; min-height: 70px; }
+`;
+
+const AttachmentInfo = styled.div`
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 25px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  font-size: 0.9rem;
+  color: #475569;
+
+  svg {
+    color: #164863;
+    flex-shrink: 0;
+  }
+`;
+
+const AttachmentFileName = styled.span`
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 `;
 
 const ModalActions = styled.div`
@@ -581,6 +610,18 @@ const PrintAttendanceReport = () => {
       setIsSending(false);
     }
   };
+
+  // Mirror the backend attachment name (generateReportFilename in
+  // BackEnd/Routes/Attendance.js) so the modal shows the exact file
+  // that will be emailed: RMKStockMate_attendance_report_<range>.pdf
+  const attachmentFileName = (() => {
+    const params = lastFetch?.params || {};
+    const rangeStr =
+      lastFetch?.view === 'daily'
+        ? params.date || dayjs().format('YYYY-MM-DD')
+        : `${params.from || dayjs().startOf('month').format('YYYY-MM-DD')}_to_${params.to || dayjs().format('YYYY-MM-DD')}`;
+    return `RMKStockMate_attendance_report_${rangeStr}.pdf`;
+  })();
 
   // ---------------- Renderers ----------------
 
@@ -922,6 +963,16 @@ const PrintAttendanceReport = () => {
               <label>Message (Optional)</label>
               <textarea value={message} onChange={e => setMessage(e.target.value)} />
             </FormGroup>
+            <AttachmentInfo>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+                <line x1="16" y1="17" x2="8" y2="17"></line>
+                <polyline points="10 9 9 9 8 9"></polyline>
+              </svg>
+              <AttachmentFileName title={attachmentFileName}>{attachmentFileName}</AttachmentFileName>
+            </AttachmentInfo>
             <ModalActions>
               <button className="cancel" onClick={() => setIsSendModalOpen(false)} disabled={isSending}>
                 Cancel

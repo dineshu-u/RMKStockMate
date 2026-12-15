@@ -8,11 +8,12 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { useLocation } from 'react-router-dom';
 import dayjs from 'dayjs';
+import { thisMonthVsLastMonth, last7DaysVsPrevious7Days } from '../utils/reportDatePresets';
 
 const Container = styled.div`
-  max-width: 98vw;
-  margin: 0 auto;
-  padding: 10px 12px 40px;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 20px;
 
   @media print {
     margin: 10px;
@@ -23,27 +24,78 @@ const Container = styled.div`
   h1 {
     color: #164863;
     text-align: center;
-    margin: 0 0 20px 0;
-    font-size: 2.1rem;
+    margin: 0 0 12px 0;
+    font-size: 2rem;
     font-weight: 700;
   }
 `;
 
 const ControlsWrapper = styled.div`
   background: #ffffff;
-  padding: 22px;
+  padding: 20px;
   border-radius: 10px;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
-  margin-bottom: 25px;
+  margin-bottom: 20px;
   border: 1px solid #e2e8f0;
+  width: 100%;
 
   @media print {
     display: none;
   }
 `;
 
-const MultiSelectContainer = styled.div`
+const StepSection = styled.section`
   margin-bottom: 20px;
+
+  &:last-child {
+    margin-bottom: 0;
+  }
+`;
+
+const StepHeading = styled.h2`
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 700;
+  color: #164863;
+`;
+
+const StepHelp = styled.p`
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #334155;
+`;
+
+const PresetRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+`;
+
+const PresetButton = styled.button`
+  background-color: #e6f0f5;
+  color: #164863;
+  border: 2px solid #164863;
+  padding: 10px 18px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 600;
+  transition: background-color 0.2s ease;
+
+  &:hover {
+    background-color: #D0E8F0;
+  }
+`;
+
+const ViewToggleRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+`;
+
+const MultiSelectContainer = styled.div`
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -59,7 +111,7 @@ const MultiSelectHeader = styled.div`
   label {
     font-weight: 700;
     color: #164863;
-    font-size: 1.05rem;
+    font-size: 18px;
   }
 
   .btn-group {
@@ -69,18 +121,18 @@ const MultiSelectHeader = styled.div`
 `;
 
 const SmallBtn = styled.button`
-  background-color: ${props => props.secondary ? '#f1f5f9' : '#164863'};
-  color: ${props => props.secondary ? '#475569' : '#ffffff'};
-  border: 1px solid ${props => props.secondary ? '#cbd5e1' : '#164863'};
-  padding: 4px 10px;
-  border-radius: 4px;
+  background-color: ${props => props.secondary ? '#e6f0f5' : '#164863'};
+  color: ${props => props.secondary ? '#164863' : '#ffffff'};
+  border: 2px solid ${props => props.secondary ? '#164863' : '#164863'};
+  padding: 10px 18px;
+  border-radius: 8px;
   cursor: pointer;
-  font-size: 0.82rem;
+  font-size: 15px;
   font-weight: 600;
   transition: all 0.2s ease;
 
   &:hover {
-    background-color: ${props => props.secondary ? '#e2e8f0' : '#0d3449'};
+    background-color: ${props => props.secondary ? '#D0E8F0' : '#0d3449'};
   }
 `;
 
@@ -92,10 +144,10 @@ const SearchSelectRow = styled.div`
 `;
 
 const SelectInput = styled.select`
-  padding: 10px 14px;
-  border-radius: 6px;
+  padding: 12px 14px;
+  border-radius: 8px;
   border: 2px solid #164863;
-  font-size: 0.95rem;
+  font-size: 16px;
   flex: 1;
   min-width: 250px;
   background-color: #f8fafc;
@@ -127,9 +179,9 @@ const ItemChip = styled.div`
   align-items: center;
   background-color: #164863;
   color: #ffffff;
-  padding: 5px 12px;
+  padding: 7px 14px;
   border-radius: 20px;
-  font-size: 0.88rem;
+  font-size: 15px;
   font-weight: 600;
   gap: 8px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
@@ -156,17 +208,16 @@ const ItemChip = styled.div`
 `;
 
 const EmptyChipsNotice = styled.span`
-  color: #94a3b8;
-  font-size: 0.9rem;
-  font-style: italic;
+  color: #334155;
+  font-size: 15px;
   padding-left: 4px;
 `;
 
 const DatePickersRow = styled.div`
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
-  gap: 25px;
+  gap: 20px;
   flex-wrap: wrap;
 `;
 
@@ -182,11 +233,20 @@ const PeriodCard = styled.div`
 
   h4 {
     margin: 0;
-    font-size: 1rem;
+    font-size: 16px;
     color: #164863;
     font-weight: 700;
     border-bottom: 1px solid #e2e8f0;
     padding-bottom: 6px;
+  }
+
+  .MuiFormControl-root {
+    flex: 1;
+  }
+
+  .MuiInputBase-input {
+    font-size: 16px;
+    color: #172b38;
   }
 `;
 
@@ -196,10 +256,10 @@ const DateFieldRow = styled.div`
   gap: 12px;
 
   span {
-    width: 50px;
+    width: 64px;
     font-weight: 700;
-    color: #334155;
-    font-size: 0.95rem;
+    color: #172b38;
+    font-size: 16px;
   }
 
   .MuiFormControl-root {
@@ -208,13 +268,14 @@ const DateFieldRow = styled.div`
 `;
 
 const ActionButton = styled.button`
+  /* Blue for view/navigation actions. */
   background-color: #164863;
   color: white;
   border: none;
-  padding: 14px 28px;
-  border-radius: 6px;
+  padding: 12px 22px;
+  border-radius: 8px;
   cursor: pointer;
-  font-size: 1.05rem;
+  font-size: 16px;
   font-weight: 700;
   height: fit-content;
   align-self: center;
@@ -232,25 +293,25 @@ const ActionButton = styled.button`
 `;
 
 const ToggleButton = styled.button`
-  background-color: ${props => props.active ? '#164863' : '#f1f5f9'};
-  color: ${props => props.active ? 'white' : '#475569'};
-  border: 1px solid ${props => props.active ? '#164863' : '#cbd5e1'};
-  padding: 14px 24px;
-  border-radius: 6px;
+  background-color: ${props => props.active ? '#164863' : '#ffffff'};
+  color: ${props => props.active ? 'white' : '#164863'};
+  border: 2px solid #164863;
+  padding: 12px 22px;
+  border-radius: 8px;
   cursor: pointer;
-  font-size: 1rem;
+  font-size: 16px;
   font-weight: 700;
   height: fit-content;
   align-self: center;
-  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.08);
+  box-shadow: ${props => props.active ? '0 0 0 3px rgba(22, 72, 99, 0.35)' : '0 3px 6px rgba(0, 0, 0, 0.08)'};
   transition: all 0.2s ease;
   display: flex;
   align-items: center;
   gap: 8px;
 
   &:hover {
-    background-color: ${props => props.active ? '#0d3449' : '#e2e8f0'};
-    border-color: ${props => props.active ? '#0d3449' : '#164863'};
+    background-color: ${props => props.active ? '#0d3449' : '#D0E8F0'};
+    border-color: #164863;
     color: ${props => props.active ? 'white' : '#164863'};
   }
 
@@ -263,22 +324,22 @@ const GlobalInfoBanner = styled.div`
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 25px;
+  margin-bottom: 16px;
   background: #f1f5f9;
-  padding: 14px 24px;
+  padding: 16px 20px;
   border-radius: 8px;
   border-left: 5px solid #164863;
 
   .banner-title {
     h3 {
       margin: 0 0 4px;
-      font-size: 1.15rem;
+      font-size: 18px;
       color: #164863;
       font-weight: 700;
     }
     span {
-      font-size: 0.88rem;
-      color: #64748b;
+      font-size: 15px;
+      color: #334155;
       font-weight: 600;
     }
   }
@@ -294,13 +355,13 @@ const GlobalInfoBanner = styled.div`
 
       strong {
         color: #164863;
-        font-size: 0.92rem;
+        font-size: 15px;
         margin-bottom: 2px;
       }
 
       div {
-        font-size: 0.88rem;
-        color: #334155;
+        font-size: 15px;
+        color: #172b38;
         font-weight: 500;
       }
     }
@@ -393,15 +454,16 @@ const ItemTable = styled.table`
 
   th, td {
     border: 1px solid #cbd5e1;
-    padding: 10px 8px;
+    padding: 10px 12px;
     text-align: center;
-    font-size: 13.5px;
+    font-size: 15px;
+    color: #172b38;
   }
 
   th {
     background-color: #164863;
     color: white;
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 700;
   }
 
@@ -453,8 +515,8 @@ const SummaryCard = styled.div`
 
   h4 {
     margin: 0 0 5px;
-    font-size: 0.82rem;
-    color: #64748b;
+    font-size: 15px;
+    color: #334155;
     text-transform: uppercase;
     font-weight: 700;
   }
@@ -598,6 +660,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
       })
       .catch(error => {
         console.error('Error fetching items list:', error);
+        setValidationError("Sorry, we couldn't load the list of items. Please refresh the page and try again.");
       });
   }, []);
 
@@ -613,7 +676,12 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
 
   // Handler to remove item from multi-select
   const handleRemoveItem = (itemName) => {
-    setSelectedItems(prev => prev.filter(i => i !== itemName));
+    const nextItems = selectedItems.filter(i => i !== itemName);
+    setSelectedItems(nextItems);
+    if (nextItems.length === 0) {
+      setComparisonResults([]);
+      setValidationError('Please select at least one item first.');
+    }
   };
 
   const handleSelectAll = () => {
@@ -624,13 +692,19 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
   const handleClearAll = () => {
     setSelectedItems([]);
     setComparisonResults([]);
-    setValidationError('Please select at least one item.');
+    setValidationError('Please select at least one item first.');
   };
 
   // Fetch comparison data for all selected items in one API call
   const fetchMultiItemComparison = (itemsToFetch = selectedItems, customF1 = f1, customT1 = t1, customF2 = f2, customT2 = t2, useMonthly = monthlyView, useDaily = dailyView) => {
     if (!itemsToFetch || itemsToFetch.length === 0) {
-      setValidationError('Please select at least one item.');
+      setValidationError('Please select at least one item first.');
+      setComparisonResults([]);
+      return;
+    }
+
+    if ([customF1, customT1, customF2, customT2].some((d) => !dayjs(d).isValid())) {
+      setValidationError('Please choose a From date and a To date for both Period 1 and Period 2, then click Compare Periods.');
       setComparisonResults([]);
       return;
     }
@@ -675,8 +749,27 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
       .catch(error => {
         console.error('Error fetching item comparison:', error);
         setComparisonResults([]);
+        setValidationError("Sorry, we couldn't load the report. Please check your connection, then click Compare Periods to try again.");
         setLoading(false);
       });
+  };
+
+  // Step 2 quick presets: fill all four dates and load the report in one click.
+  const applyDatePreset = (preset) => {
+    setF1(preset.fromDate1);
+    setT1(preset.toDate1);
+    setF2(preset.fromDate2);
+    setT2(preset.toDate2);
+    fetchMultiItemComparison(selectedItems, preset.fromDate1, preset.toDate1, preset.fromDate2, preset.toDate2, monthlyView, dailyView);
+  };
+
+  // Step 3 view tabs: Summary, Monthly Breakdown, or Day Wise Comparison.
+  const handleSelectView = (view) => {
+    const nextMonthly = view === 'monthly';
+    const nextDaily = view === 'daily';
+    setMonthlyView(nextMonthly);
+    setDailyView(nextDaily);
+    fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, nextMonthly, nextDaily);
   };
 
   // Re-fetch whenever selectedItems list changes
@@ -705,125 +798,152 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
 
       <h1>Item-Wise Comparison Report</h1>
 
-      {/* Interactive Controls Bar */}
+      {/* Interactive Controls Bar — in numbered steps */}
       <ControlsWrapper>
-        {/* Multi-Item Selection Area */}
-        <MultiSelectContainer>
-          <MultiSelectHeader>
-            <label>Select Items to Compare ({selectedItems.length} selected):</label>
-            <div className="btn-group">
-              <SmallBtn type="button" secondary onClick={handleSelectAll}>Select All</SmallBtn>
-              <SmallBtn type="button" secondary onClick={handleClearAll}>Clear All</SmallBtn>
-            </div>
-          </MultiSelectHeader>
+        {/* Step 1: Multi-Item Selection Area */}
+        <StepSection>
+          <StepHeading>Step 1: Select Items</StepHeading>
+          <StepHelp>Choose one or more items to compare. Click an item, then it appears below.</StepHelp>
+          <MultiSelectContainer>
+            <MultiSelectHeader>
+              <label htmlFor="item-select">Items to Compare ({selectedItems.length} selected):</label>
+              <div className="btn-group">
+                <SmallBtn type="button" secondary onClick={handleSelectAll}>Select All</SmallBtn>
+                <SmallBtn type="button" secondary onClick={handleClearAll}>Clear All</SmallBtn>
+              </div>
+            </MultiSelectHeader>
 
-          <SearchSelectRow>
-            <SelectInput 
-              value={currentSelectValue} 
-              onChange={(e) => handleAddItem(e.target.value)}
+            <SearchSelectRow>
+              <SelectInput
+                id="item-select"
+                aria-label="Choose an item to add"
+                value={currentSelectValue}
+                onChange={(e) => handleAddItem(e.target.value)}
+              >
+                <option value="">-- Choose an item to add --</option>
+                {itemsList.map((i, idx) => (
+                  <option key={idx} value={i.item} disabled={selectedItems.includes(i.item)}>
+                    {i.item} ({i.category}) {selectedItems.includes(i.item) ? '✓' : ''}
+                  </option>
+                ))}
+              </SelectInput>
+            </SearchSelectRow>
+
+            {/* Selected Item Chips */}
+            <ChipsWrapper>
+              {selectedItems.length > 0 ? (
+                selectedItems.map((item, idx) => (
+                  <ItemChip key={idx}>
+                    <span>{item}</span>
+                    <button type="button" onClick={() => handleRemoveItem(item)} aria-label={`Remove ${item}`} title="Remove item">×</button>
+                  </ItemChip>
+                ))
+              ) : (
+                <EmptyChipsNotice>Please select at least one item first — choose an item from the list above.</EmptyChipsNotice>
+              )}
+            </ChipsWrapper>
+          </MultiSelectContainer>
+        </StepSection>
+
+        {/* Step 2: Date Ranges, with one-click quick presets */}
+        <StepSection>
+          <StepHeading>Step 2: Select Date Ranges</StepHeading>
+          <StepHelp>Use a quick preset below, or choose your own dates. Period 1 is the older period and Period 2 is the newer period.</StepHelp>
+          <PresetRow>
+            <PresetButton type="button" onClick={() => applyDatePreset(thisMonthVsLastMonth())}>
+              This Month vs Last Month
+            </PresetButton>
+            <PresetButton type="button" onClick={() => applyDatePreset(last7DaysVsPrevious7Days())}>
+              Last 7 Days vs Previous 7 Days
+            </PresetButton>
+          </PresetRow>
+          <LocalizationProvider dateAdapter={AdapterDayjs}>
+            <DatePickersRow>
+              <PeriodCard>
+                <h4>Period 1 (Older Period)</h4>
+                <DateFieldRow>
+                  <span>From:</span>
+                  <DatePicker
+                    value={f1}
+                    onChange={(nv) => setF1(nv)}
+                    format="YYYY-MM-DD"
+                    slotProps={{ textField: { size: 'small' } }}
+                  />
+                </DateFieldRow>
+                <DateFieldRow>
+                  <span>To:</span>
+                  <DatePicker
+                    value={t1}
+                    onChange={(nv) => setT1(nv)}
+                    format="YYYY-MM-DD"
+                    slotProps={{ textField: { size: 'small' } }}
+                  />
+                </DateFieldRow>
+              </PeriodCard>
+
+              <PeriodCard>
+                <h4>Period 2 (Newer Period)</h4>
+                <DateFieldRow>
+                  <span>From:</span>
+                  <DatePicker
+                    value={f2}
+                    onChange={(nv) => setF2(nv)}
+                    format="YYYY-MM-DD"
+                    slotProps={{ textField: { size: 'small' } }}
+                  />
+                </DateFieldRow>
+                <DateFieldRow>
+                  <span>To:</span>
+                  <DatePicker
+                    value={t2}
+                    onChange={(nv) => setT2(nv)}
+                    format="YYYY-MM-DD"
+                    slotProps={{ textField: { size: 'small' } }}
+                  />
+                </DateFieldRow>
+              </PeriodCard>
+
+              <ActionButton type="button" onClick={() => fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, monthlyView, dailyView)}>
+                Compare Periods
+              </ActionButton>
+            </DatePickersRow>
+          </LocalizationProvider>
+        </StepSection>
+
+        {/* Step 3: Report View */}
+        <StepSection>
+          <StepHeading>Step 3: Choose Report View</StepHeading>
+          <StepHelp>Summary shows the two totals. Monthly Breakdown compares month by month. Day Wise Comparison compares day by day.</StepHelp>
+          <ViewToggleRow role="tablist" aria-label="Report view">
+            <ToggleButton
+              type="button"
+              role="tab"
+              aria-selected={!monthlyView && !dailyView}
+              active={!monthlyView && !dailyView}
+              onClick={() => handleSelectView('summary')}
             >
-              <option value="">-- Choose an item to add --</option>
-              {itemsList.map((i, idx) => (
-                <option key={idx} value={i.item} disabled={selectedItems.includes(i.item)}>
-                  {i.item} ({i.category}) {selectedItems.includes(i.item) ? '✓' : ''}
-                </option>
-              ))}
-            </SelectInput>
-          </SearchSelectRow>
-
-          {/* Selected Item Chips */}
-          <ChipsWrapper>
-            {selectedItems.length > 0 ? (
-              selectedItems.map((item, idx) => (
-                <ItemChip key={idx}>
-                  <span>{item}</span>
-                  <button type="button" onClick={() => handleRemoveItem(item)} title="Remove item">×</button>
-                </ItemChip>
-              ))
-            ) : (
-              <EmptyChipsNotice>No items selected. Choose items above to compare.</EmptyChipsNotice>
-            )}
-          </ChipsWrapper>
-        </MultiSelectContainer>
-
-        {/* Global Date Pickers with To placed directly below From */}
-        <LocalizationProvider dateAdapter={AdapterDayjs}>
-          <DatePickersRow>
-            <PeriodCard>
-              <h4>Period 1 (Exact Dates)</h4>
-              <DateFieldRow>
-                <span>From:</span>
-                <DatePicker
-                  value={f1}
-                  onChange={(nv) => setF1(nv)}
-                  format="YYYY-MM-DD"
-                  slotProps={{ textField: { size: 'small' } }}
-                />
-              </DateFieldRow>
-              <DateFieldRow>
-                <span>To:</span>
-                <DatePicker
-                  value={t1}
-                  onChange={(nv) => setT1(nv)}
-                  format="YYYY-MM-DD"
-                  slotProps={{ textField: { size: 'small' } }}
-                />
-              </DateFieldRow>
-            </PeriodCard>
-
-            <PeriodCard>
-              <h4>Period 2 (Exact Dates)</h4>
-              <DateFieldRow>
-                <span>From:</span>
-                <DatePicker
-                  value={f2}
-                  onChange={(nv) => setF2(nv)}
-                  format="YYYY-MM-DD"
-                  slotProps={{ textField: { size: 'small' } }}
-                />
-              </DateFieldRow>
-              <DateFieldRow>
-                <span>To:</span>
-                <DatePicker
-                  value={t2}
-                  onChange={(nv) => setT2(nv)}
-                  format="YYYY-MM-DD"
-                  slotProps={{ textField: { size: 'small' } }}
-                />
-              </DateFieldRow>
-            </PeriodCard>
-
-            <ActionButton onClick={() => {
-              setMonthlyView(false);
-              setDailyView(false);
-              fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, false, false);
-            }}>
-              Compare Periods
-            </ActionButton>
-            <ToggleButton 
-              active={monthlyView} 
-              onClick={() => {
-                const nextMonthly = !monthlyView;
-                setMonthlyView(nextMonthly);
-                if (nextMonthly) setDailyView(false);
-                fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, nextMonthly, false);
-              }}
-            >
-              {monthlyView ? '📅 Monthly Breakdown' : '📊 Monthly Breakdown'}
+              Summary
             </ToggleButton>
             <ToggleButton
-              active={dailyView}
-              onClick={() => {
-                const nextDaily = !dailyView;
-                setDailyView(nextDaily);
-                if (nextDaily) setMonthlyView(false);
-                fetchMultiItemComparison(selectedItems, f1, t1, f2, t2, false, nextDaily);
-              }}
+              type="button"
+              role="tab"
+              aria-selected={monthlyView}
+              active={monthlyView}
+              onClick={() => handleSelectView('monthly')}
             >
-              {dailyView ? '📆 Day Wise Comparison' : '📋 Day Wise Comparison'}
+              📊 Monthly Breakdown
             </ToggleButton>
-          </DatePickersRow>
-        </LocalizationProvider>
+            <ToggleButton
+              type="button"
+              role="tab"
+              aria-selected={dailyView}
+              active={dailyView}
+              onClick={() => handleSelectView('daily')}
+            >
+              📋 Day Wise Comparison
+            </ToggleButton>
+          </ViewToggleRow>
+        </StepSection>
       </ControlsWrapper>
 
       {/* Global Date Banner */}
@@ -909,7 +1029,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                          <MonthlySection key={mIdx}>
                            <MonthlyHeader>
                              <h3>MONTH {month.comparisonIndex || mIdx + 1}</h3>
-                             <div style={{fontSize: '0.85rem', color: '#64748b', marginTop: '4px'}}>
+                             <div style={{fontSize: '15px', color: '#334155', marginTop: '4px'}}>
                                <span>Period 1: {month.period1 ? `${month.period1.monthName} ${month.period1.year}` : 'No corresponding month in Period 1'}</span>
                                <span style={{marginLeft: '20px'}}>Period 2: {month.period2 ? `${month.period2.monthName} ${month.period2.year}` : 'No corresponding month in Period 2'}</span>
                              </div>
@@ -1004,7 +1124,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                      </>
                    ) : dailyView && dailyData ? (
                      <TableWrapper style={{ overflowX: 'auto' }}>
-                       <ItemTable style={{ fontSize: '12.5px' }}>
+                       <ItemTable style={{ fontSize: '14px' }}>
                          <thead>
                            <tr>
                              <th rowSpan="2" style={{ width: '70px', verticalAlign: 'middle', textAlign: 'left', padding: '8px 8px', whiteSpace: 'nowrap' }}>Day</th>
@@ -1038,8 +1158,8 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                              if (maxDays === 0) {
                                return (
                                  <tr>
-                                   <td colSpan="13" style={{ textAlign: 'center', color: '#64748b', padding: '12px' }}>
-                                     No days in selected range
+                                   <td colSpan="13" style={{ textAlign: 'center', color: '#334155', fontSize: '15px', padding: '12px' }}>
+                                     No data for these dates. Please choose different dates above and try again.
                                    </td>
                                  </tr>
                                );
@@ -1152,8 +1272,8 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
             })
           ) : (
             !validationError && (
-              <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
-                No comparison data available for the selected items and periods.
+              <div style={{ textAlign: 'center', padding: '24px', color: '#334155', fontSize: '16px' }}>
+                No report to show yet. Please select at least one item, choose the dates above, then pick a report view in Step 3.
               </div>
             )
           )}

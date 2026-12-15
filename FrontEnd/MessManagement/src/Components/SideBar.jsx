@@ -13,42 +13,50 @@ import vendor from '../assets/vendor.png';
 import { FaUserCheck, FaClipboardList } from 'react-icons/fa';
 const SidebarContainer = styled.div`
   background-color: white;
-  min-height: 100vh; 
-  width: 85px;
+  /* Stretches with the layout row instead of forcing its own 100vh
+     (which pushed the footer down and left blank space). */
+  flex: 1;
+  width: 220px;
   display: flex;
   flex-direction: column;
-  margin-top: 70px;
-  left: 0;
-  z-index: 10;
-  transition: left 0.3s ease-in-out;
-  padding-top: 20px;
+  padding: 12px 10px;
   overflow-y: auto;
 `;
 
 const SidebarList = styled.ul`
   list-style: none;
   padding: 0px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 `;
 
 const SidebarItem = styled.li`
-  margin-bottom: 10px;
-
   &.active a {
-    background-color: #D0E8F0;
+    background-color: #164863;
+    color: #ffffff;
+    font-weight: 700;
+    border-left-color: #164863;
+  }
+
+  &.active a img {
+    filter: brightness(0) invert(1);
   }
 
   a {
-    font-size: 10px;
-    text-align: center;
+    font-size: 15px;
+    line-height: 1.35;
+    text-align: left;
     display: flex;
-    justify-content: center;
+    justify-content: flex-start;
     align-items: center;
-    flex-direction: column;
-    padding: 10px 5px;
-    border-radius: 5px;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border-left: 5px solid transparent;
     text-decoration: none;
-    color: black;
-    font-weight: 200;
+    color: #172b38;
+    font-weight: 600;
     transition: background-color 0.3s ease-in-out;
 
     &:hover {
@@ -57,87 +65,99 @@ const SidebarItem = styled.li`
   }
 
   a img {
-    margin-bottom: 5px;
+    width: 32px;
+    height: 32px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+
+  a svg {
+    flex-shrink: 0;
   }
 `;
 
 const SideBar = () => {
   const location = useLocation();
-  const isActive = (path) => location.pathname === path ? 'active' : '';
+  const isActive = (path) => {
+    if (location.pathname === path) return 'active';
+    // Keep the parent item highlighted on its sub-pages.
+    if (path === '/dashboard/reports' && location.pathname.startsWith('/dashboard/reports/')) return 'active';
+    if (path === '/dashboard/eventlist' && location.pathname.startsWith('/dashboard/eventlist/')) return 'active';
+    return '';
+  };
   const role=window.sessionStorage.getItem("role");
-  console.log(role);
   return (
     <SidebarContainer>
       <SidebarList>
         <SidebarItem className={isActive('/dashboard')}>
           <Link to="/dashboard">
-            <img src={dashboard} width="40px" height="40px" alt="dashboard" />
+            <img src={dashboard} alt="dashboard" />
             Dashboard
           </Link>
         </SidebarItem>
         {role!=="Viewer" && (<SidebarItem className={isActive('/dashboard/purchase')}>
           <Link to="./purchase">
-            <img src={purchase} width="40px" height="40px" alt="Purchase" />
+            <img src={purchase} alt="Purchase" />
             Purchase
           </Link>
         </SidebarItem>)}
         {role!=="Viewer" && (<SidebarItem className={isActive('/dashboard/dispatch')}>
           <Link to="./dispatch">
-            <img src={dispatch} width="60px" height="40px" alt="Dispatch" />
+            <img src={dispatch} alt="Dispatch" />
             Dispatch
           </Link>
         </SidebarItem>)}
         <SidebarItem className={isActive('/dashboard/available')}>
           <Link to="available">
-            <img src={Available} width="40px" height="40px" alt="Available Stock" />
+            <img src={Available} alt="Available Stock" />
             Available Stock
           </Link>
         </SidebarItem>
         {role!=="Viewer" && (<SidebarItem className={isActive('/dashboard/attendance')}>
           <Link to="attendance">
-            <FaUserCheck size={36} color="#000000" style={{ marginBottom: '5px' }} />
+            <FaUserCheck size={30} color="currentColor" />
             Attendance
           </Link>
         </SidebarItem>)}
         <SidebarItem className={isActive('/dashboard/attendance-report')}>
           <Link to="attendance-report">
-            <FaClipboardList size={36} color="#000000" style={{ marginBottom: '5px' }} />
+            <FaClipboardList size={30} color="currentColor" />
             Attendance Report
           </Link>
         </SidebarItem>
         <SidebarItem className={isActive('/dashboard/reports')}>
           <Link to="reports">
-            <img src={reports} width="40px" height="40px" alt="Reports" />
+            <img src={reports} alt="Reports" />
             Reports
           </Link>
         </SidebarItem>
         {role!=="Viewer" && (<SidebarItem className={isActive('/dashboard/add')}>
           <Link to="add">
-            <img src={add} width="40px" height="40px" alt="Add Items" />
+            <img src={add} alt="Add Items" />
             Add Items
           </Link>
         </SidebarItem>)}
         {role!=="Viewer" &&  (<SidebarItem className={isActive('/dashboard/addevents')}>
           <Link to="addevents">
-            <img src={menu} width="40px" height="40px" alt="Add Event menu" />
+            <img src={menu} alt="Add Event menu" />
             Add Event menu
           </Link>
         </SidebarItem>)}
         <SidebarItem className={isActive('/dashboard/eventlist')}>
           <Link to="eventlist">
-            <img src={view} width="40px" height="40px" alt="View Event menu" />
+            <img src={view} alt="View Event menu" />
             View Event menu
           </Link>
         </SidebarItem>
         <SidebarItem className={isActive('/dashboard/vendors')}>
           <Link to="vendors">
-            <img src={vendor} width="40px" height="40px" alt="Vendor Details" />
+            <img src={vendor} alt="Vendor Details" />
            Vendor Details
           </Link>
         </SidebarItem>
         {role==="Admin" &&  (<SidebarItem className={isActive('/adminsignup')}>
           <Link to="/adminsignup">
-            <img src={menu} width="40px" height="40px" alt="Add Event menu" />
+            <img src={menu} alt="Add Event menu" />
             Create users
           </Link>
         </SidebarItem>)}

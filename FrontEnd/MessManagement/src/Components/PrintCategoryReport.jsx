@@ -136,8 +136,9 @@ const Modal = styled.div`
   background: white;
   border-radius: 12px;
   padding: 30px;
-  width: 90%;
-  max-width: 500px;
+  width: 92%;
+  max-width: 560px;
+  box-sizing: border-box;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
   animation: slideIn 0.2s ease-out;
 
@@ -224,7 +225,10 @@ const AttachmentInfo = styled.div`
   margin-bottom: 25px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
   font-size: 0.9rem;
   color: #475569;
 
@@ -232,6 +236,13 @@ const AttachmentInfo = styled.div`
     color: #164863;
     flex-shrink: 0;
   }
+`;
+
+const AttachmentFileName = styled.span`
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 `;
 
 const ModalActions = styled.div`
@@ -426,7 +437,7 @@ const PrintCategoryReport = () => {
                 <line x1="16" y1="17" x2="8" y2="17"></line>
                 <polyline points="10 9 9 9 8 9"></polyline>
               </svg>
-              <span>{attachmentFileName}</span>
+              <AttachmentFileName title={attachmentFileName}>{attachmentFileName}</AttachmentFileName>
             </AttachmentInfo>
 
             <ModalActions>

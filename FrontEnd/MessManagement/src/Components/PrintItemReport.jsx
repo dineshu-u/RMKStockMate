@@ -10,80 +10,83 @@ import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
 const Test = styled.div`
-  height: 100%;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-start;
 `;
 
 const ButtonContainer = styled.div`
   display: flex;
-  justify-content: center;
-  gap: 20px; 
-  margin: 20px 0;
-  z-index: 10; 
+  justify-content: flex-start;
+  gap: 16px;
+  margin: 0 0 16px;
+  z-index: 10;
   flex-wrap: wrap;
+  width: 100%;
 `;
 
 const ReportContainer = styled.div`
   width: 100%;
-  max-height: 80vh; 
-  overflow-y: auto; 
 `;
 
+/* Blue for print / download (view actions), green for sending. */
 const PrintButton = styled.button`
-  background-color: #4CAF50;
+  background-color: #164863;
   border: none;
   color: white;
-  padding: 12px 26px;
+  padding: 12px 22px;
   text-align: center;
   font-size: 16px;
+  font-weight: 600;
   cursor: pointer;
   border-radius: 8px;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
   transition: background-color 0.3s;
 
   &:hover {
-    background-color: #45a049;
+    background-color: #0d3449;
   }
 `;
 
 const ExportButton = styled.button`
-  background-color: #2196F3;
+  background-color: #1565c0;
   border: none;
   color: white;
-  padding: 12px 26px;
+  padding: 12px 22px;
   text-align: center;
   font-size: 16px;
+  font-weight: 600;
   cursor: pointer;
   border-radius: 8px;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
   transition: background-color 0.3s;
 
   &:hover {
-    background-color: #1976D2;
+    background-color: #0d47a1;
   }
 `;
 
 const SendButton = styled.button`
-  background-color: #FF9800;
+  background-color: #2e7d32;
   border: none;
   color: white;
-  padding: 12px 26px;
+  padding: 12px 22px;
   text-align: center;
   font-size: 16px;
+  font-weight: 600;
   cursor: pointer;
   border-radius: 8px;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
   transition: background-color 0.3s;
 
   &:hover:not(:disabled) {
-    background-color: #F57C00;
+    background-color: #1b5e20;
   }
 
   &:disabled {
-    background-color: #ccc;
+    background-color: #9e9e9e;
     cursor: not-allowed;
   }
 `;
@@ -105,8 +108,9 @@ const Modal = styled.div`
   background: white;
   border-radius: 12px;
   padding: 30px;
-  width: 90%;
-  max-width: 500px;
+  width: 92%;
+  max-width: 560px;
+  box-sizing: border-box;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
   animation: slideIn 0.2s ease-out;
 
@@ -125,13 +129,36 @@ const Modal = styled.div`
 const ModalTitle = styled.h2`
   margin: 0 0 10px;
   color: #164863;
-  font-size: 1.4rem;
+  font-size: 24px;
 `;
 
 const ModalSubtitle = styled.p`
   margin: 0 0 25px;
-  color: #64748b;
-  font-size: 0.95rem;
+  color: #334155;
+  font-size: 16px;
+`;
+
+const ConfirmBox = styled.div`
+  background: #e6f0f5;
+  border: 2px solid #164863;
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin-bottom: 25px;
+
+  h3 {
+    margin: 0 0 8px;
+    font-size: 18px;
+    color: #164863;
+  }
+
+  p {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.5;
+    color: #172b38;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
 `;
 
 const FormGroup = styled.div`
@@ -142,8 +169,8 @@ const Label = styled.label`
   display: block;
   margin-bottom: 8px;
   font-weight: 600;
-  color: #334155;
-  font-size: 0.9rem;
+  color: #172b38;
+  font-size: 16px;
 `;
 
 const Input = styled.input`
@@ -162,7 +189,7 @@ const Input = styled.input`
   }
 
   &::placeholder {
-    color: #94a3b8;
+    color: #64748b;
   }
 `;
 
@@ -193,14 +220,24 @@ const AttachmentInfo = styled.div`
   margin-bottom: 25px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  font-size: 0.9rem;
-  color: #475569;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  font-size: 16px;
+  color: #334155;
 
   svg {
     color: #164863;
     flex-shrink: 0;
   }
+`;
+
+const AttachmentFileName = styled.span`
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 `;
 
 const ModalActions = styled.div`
@@ -210,11 +247,11 @@ const ModalActions = styled.div`
 `;
 
 const CancelButton = styled.button`
-  background-color: #f1f5f9;
-  border: 1px solid #cbd5e1;
-  color: #475569;
-  padding: 12px 24px;
-  font-size: 1rem;
+  background-color: #e6f0f5;
+  border: 2px solid #164863;
+  color: #164863;
+  padding: 10px 18px;
+  font-size: 16px;
   font-weight: 600;
   cursor: pointer;
   border-radius: 8px;
@@ -226,22 +263,23 @@ const CancelButton = styled.button`
 `;
 
 const SendModalButton = styled.button`
-  background-color: #164863;
+  /* Green is for sending. */
+  background-color: #2e7d32;
   border: none;
   color: white;
-  padding: 12px 24px;
-  font-size: 1rem;
+  padding: 10px 18px;
+  font-size: 16px;
   font-weight: 600;
   cursor: pointer;
   border-radius: 8px;
   transition: background-color 0.2s;
 
   &:hover:not(:disabled) {
-    background-color: #0d3449;
+    background-color: #1b5e20;
   }
 
   &:disabled {
-    background-color: #94a3b8;
+    background-color: #9e9e9e;
     cursor: not-allowed;
   }
 `;
@@ -257,6 +295,7 @@ const PrintItemReport = () => {
   const [subject, setSubject] = useState('RMKStockMate - Item-Wise Period Comparison Report');
   const [message, setMessage] = useState('Please find attached the Item-Wise Period Comparison Report.');
   const [isSending, setIsSending] = useState(false);
+  const [confirmingSend, setConfirmingSend] = useState(false);
 
   // Get current dates and items from ItemReport via ref
   const getReportData = () => {
@@ -295,7 +334,7 @@ const PrintItemReport = () => {
     if (!contentRef.current) return;
     const tables = contentRef.current.querySelectorAll('table');
     if (tables.length === 0) {
-      toast.warning('No report data available to export');
+      toast.warning('There is no report to download yet. Please select at least one item and choose the dates first, then try again.');
       return;
     }
     const wb = XLSX.utils.book_new();
@@ -323,13 +362,13 @@ const PrintItemReport = () => {
 
   const handleSendReport = async () => {
     if (!validateEmail(recipientEmail.trim())) {
-      toast.error('Please enter a valid email address');
+      toast.error('Please enter a valid email address, like name@example.com.');
       return;
     }
 
     const selectedItems = getSelectedItems();
     if (selectedItems.length === 0) {
-      toast.error('No items found in the report');
+      toast.error('Please select at least one item first, then send the email.');
       return;
     }
 
@@ -337,7 +376,13 @@ const PrintItemReport = () => {
     const { f1, t1, f2, t2, monthlyView, dailyView } = reportData;
 
     if (!f1 || !t1 || !f2 || !t2) {
-      toast.error('Date ranges not available');
+      toast.error('Please choose dates for both periods first, then send the email.');
+      return;
+    }
+
+    // First click only asks for confirmation; the second click sends.
+    if (!confirmingSend) {
+      setConfirmingSend(true);
       return;
     }
 
@@ -358,24 +403,30 @@ const PrintItemReport = () => {
       };
 
       await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/item/send-report`, params);
-      toast.success(`Report sent successfully to ${recipientEmail}`);
+      toast.success(`The report email was sent to ${recipientEmail.trim()}.`);
       setIsSendModalOpen(false);
+      setConfirmingSend(false);
       setRecipientEmail('');
     } catch (error) {
       console.error('Error sending report:', error);
-      const errorMsg = error.response?.data?.message || 'Failed to send report. Please check email configuration and try again.';
-      toast.error(errorMsg);
+      toast.error('Sorry, the email could not be sent. Please check the email address and try again.');
     } finally {
       setIsSending(false);
     }
   };
 
   const openSendModal = () => {
+    if (getSelectedItems().length === 0) {
+      toast.error('Please select at least one item first, then send the email.');
+      return;
+    }
+    setConfirmingSend(false);
     setIsSendModalOpen(true);
   };
 
   const closeSendModal = () => {
     setIsSendModalOpen(false);
+    setConfirmingSend(false);
     setRecipientEmail('');
     setSubject('RMKStockMate - Item-Wise Period Comparison Report');
     setMessage('Please find attached the Item-Wise Period Comparison Report.');
@@ -392,12 +443,12 @@ const PrintItemReport = () => {
     <Test>
       <ButtonContainer>
         <ReactToPrint
-          trigger={() => <PrintButton>Print Item Comparison</PrintButton>}
+          trigger={() => <PrintButton>Print Report</PrintButton>}
           content={() => contentRef.current}
           pageStyle="@page { size: landscape; margin: 10mm; }"
         />
-        <ExportButton onClick={handleExport}>Export to Excel</ExportButton>
-        <SendButton onClick={openSendModal} disabled={isSending}>Send Report</SendButton>
+        <ExportButton onClick={handleExport}>Download Excel</ExportButton>
+        <SendButton onClick={openSendModal} disabled={isSending}>Send Email</SendButton>
       </ButtonContainer>
       <ReportContainer>
         <div ref={contentRef}>
@@ -417,56 +468,86 @@ const PrintItemReport = () => {
         <ModalOverlay onClick={closeSendModal}>
           <Modal onClick={(e) => e.stopPropagation()}>
             <ModalTitle>Send Item Comparison Report</ModalTitle>
-            <ModalSubtitle>Enter recipient details to send the report via email</ModalSubtitle>
+            <ModalSubtitle>
+              {confirmingSend
+                ? 'Please check the details below, then confirm to send the email.'
+                : 'Enter the email address below to send this report.'}
+            </ModalSubtitle>
 
-            <FormGroup>
-              <Label htmlFor="recipientEmail">To (Recipient Email) *</Label>
-              <Input
-                id="recipientEmail"
-                type="email"
-                placeholder="vicechairman@gmail.com"
-                value={recipientEmail}
-                onChange={(e) => setRecipientEmail(e.target.value)}
-                autoFocus
-              />
-            </FormGroup>
+            {confirmingSend ? (
+              <ConfirmBox>
+                <h3>Send this report email?</h3>
+                <p>
+                  To: <strong>{recipientEmail.trim()}</strong>
+                  <br />
+                  Report: {attachmentFileName}
+                  <br />
+                  Items: {getSelectedItems().join(', ')}
+                </p>
+              </ConfirmBox>
+            ) : (
+              <>
+                <FormGroup>
+                  <Label htmlFor="recipientEmail">To (Recipient Email) *</Label>
+                  <Input
+                    id="recipientEmail"
+                    type="email"
+                    placeholder="name@example.com"
+                    value={recipientEmail}
+                    onChange={(e) => { setRecipientEmail(e.target.value); setConfirmingSend(false); }}
+                    autoFocus
+                  />
+                </FormGroup>
 
-            <FormGroup>
-              <Label htmlFor="subject">Subject</Label>
-              <Input
-                id="subject"
-                type="text"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-              />
-            </FormGroup>
+                <FormGroup>
+                  <Label htmlFor="subject">Subject</Label>
+                  <Input
+                    id="subject"
+                    type="text"
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                  />
+                </FormGroup>
 
-            <FormGroup>
-              <Label htmlFor="message">Message (Optional)</Label>
-              <TextArea
-                id="message"
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="Optional message to include in the email..."
-              />
-            </FormGroup>
+                <FormGroup>
+                  <Label htmlFor="message">Message (Optional)</Label>
+                  <TextArea
+                    id="message"
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Optional message to include in the email..."
+                  />
+                </FormGroup>
 
-            <AttachmentInfo>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                <polyline points="14 2 14 8 20 8"></polyline>
-                <line x1="16" y1="13" x2="8" y2="13"></line>
-                <line x1="16" y1="17" x2="8" y2="17"></line>
-                <polyline points="10 9 9 9 8 9"></polyline>
-              </svg>
-              <span>{attachmentFileName}</span>
-            </AttachmentInfo>
+                <AttachmentInfo>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                    <line x1="16" y1="13" x2="8" y2="13"></line>
+                    <line x1="16" y1="17" x2="8" y2="17"></line>
+                    <polyline points="10 9 9 9 8 9"></polyline>
+                  </svg>
+                  <AttachmentFileName title={attachmentFileName}>{attachmentFileName}</AttachmentFileName>
+                </AttachmentInfo>
+              </>
+            )}
 
             <ModalActions>
-              <CancelButton onClick={closeSendModal} disabled={isSending}>Cancel</CancelButton>
-              <SendModalButton onClick={handleSendReport} disabled={isSending}>
-                {isSending ? 'Sending...' : 'Send Report'}
-              </SendModalButton>
+              {confirmingSend ? (
+                <>
+                  <CancelButton onClick={() => setConfirmingSend(false)} disabled={isSending}>No, Go Back</CancelButton>
+                  <SendModalButton onClick={handleSendReport} disabled={isSending}>
+                    {isSending ? 'Sending...' : 'Yes, Send Email'}
+                  </SendModalButton>
+                </>
+              ) : (
+                <>
+                  <CancelButton onClick={closeSendModal} disabled={isSending}>Cancel</CancelButton>
+                  <SendModalButton onClick={handleSendReport} disabled={isSending}>
+                    Send Email
+                  </SendModalButton>
+                </>
+              )}
             </ModalActions>
           </Modal>
         </ModalOverlay>
