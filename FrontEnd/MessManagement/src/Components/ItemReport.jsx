@@ -779,6 +779,38 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
     }
   }, [selectedItems, propF1, propT1, propF2, propT2, monthlyView, dailyView]);
 
+  // Auto-apply filters forwarded by StockMate Assistant (navigate_to)
+  useEffect(() => {
+    const aiFilters = location.state?.aiFilters;
+    if (!aiFilters) return;
+
+    const nextF1 = aiFilters.fdate1 ? parseDate(aiFilters.fdate1, f1) : f1;
+    const nextT1 = aiFilters.tdate1 ? parseDate(aiFilters.tdate1, t1) : t1;
+    const nextF2 = aiFilters.fdate2 ? parseDate(aiFilters.fdate2, f2) : f2;
+    const nextT2 = aiFilters.tdate2 ? parseDate(aiFilters.tdate2, t2) : t2;
+    const nextMonthly = aiFilters.mode === 'monthly' ? true : aiFilters.mode ? false : monthlyView;
+    const nextDaily = aiFilters.mode === 'daily' ? true : aiFilters.mode ? false : dailyView;
+    const nextItems =
+      Array.isArray(aiFilters.items) && aiFilters.items.length > 0
+        ? aiFilters.items
+        : selectedItems;
+
+    if (aiFilters.fdate1) setF1(nextF1);
+    if (aiFilters.tdate1) setT1(nextT1);
+    if (aiFilters.fdate2) setF2(nextF2);
+    if (aiFilters.tdate2) setT2(nextT2);
+    if (aiFilters.mode) {
+      setMonthlyView(nextMonthly);
+      setDailyView(nextDaily);
+    }
+    if (Array.isArray(aiFilters.items) && aiFilters.items.length > 0) {
+      setSelectedItems(nextItems);
+    }
+    if (nextItems.length > 0) {
+      fetchMultiItemComparison(nextItems, nextF1, nextT1, nextF2, nextT2, nextMonthly, nextDaily);
+    }
+  }, [location.state?.aiFilters]);
+
   const formatNumber = (num) => Number(num || 0).toFixed(2);
 
   const p1FromStr = f1 && dayjs(f1).isValid() ? dayjs(f1).format('YYYY-MM-DD') : '';

@@ -1186,7 +1186,7 @@ async function generateAttendancePDF(reportData, info = {}) {
 // RMKSCHOOL_quantity, Issued_quantity (same as GET /item/report).
 // ---------------------------------------------------------------------
 
-async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2, isMonthly = false, isDaily = false) {
+async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2, isMonthly = false, isDaily = false, residentialOnly = false) {
   const doc = createDoc(true);
 
   const PAGE_W = 841.89; // A4 landscape
@@ -1219,8 +1219,12 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
   const p2Label = `Period 2 (${fdate2} to ${tdate2})`;
 
   // --- Table geometry (centered, like the other comparison reports) ---
-  const SUMMARY_COLS = [201, 112, 112, 112, 112, 111]; // Period + 5 quantity cols = 760
-  const DAILY_COLS = [44, 62, 54, 54, 54, 54, 58, 62, 54, 54, 54, 54, 58]; // Day + P1(6) + P2(6) = 762
+  const SUMMARY_COLS = residentialOnly
+    ? [380, 380] // Period + Schools = 760
+    : [201, 112, 112, 112, 112, 111]; // Period + 5 quantity cols = 760
+  const DAILY_COLS = residentialOnly
+    ? [80, 170, 170, 170, 170] // Day + P1(2) + P2(2) = 760
+    : [44, 62, 54, 54, 54, 54, 58, 62, 54, 54, 54, 54, 58]; // Day + P1(6) + P2(6) = 762
   let COLS = isDaily ? DAILY_COLS : SUMMARY_COLS;
   let TABLE_W = COLS.reduce((a, b) => a + b, 0);
   let TABLE_X = MARGIN + (usableW - TABLE_W) / 2;
@@ -1276,7 +1280,12 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
     doc.font('Helvetica-Bold').fontSize(13).fillColor(C.brand)
       .text('FOOD MANAGEMENT SYSTEM', MARGIN, 72, { width: usableW, align: 'center', lineBreak: false });
     doc.font('Helvetica-Bold').fontSize(16).fillColor(C.brand)
-      .text('ITEM-WISE COMPARISON REPORT', MARGIN, 94, { width: usableW, align: 'center', lineBreak: false });
+      .text(
+        residentialOnly ? 'ITEM-WISE COMPARISON REPORT — Residential (Schools) Report' : 'ITEM-WISE COMPARISON REPORT',
+        MARGIN,
+        94,
+        { width: usableW, align: 'center', lineBreak: false }
+      );
     doc.font('Helvetica').fontSize(10).fillColor(C.sub)
       .text(`Period 1: ${fdate1} to ${tdate1}`, MARGIN, 122, { width: usableW, align: 'center', lineBreak: false });
     doc.font('Helvetica').fontSize(10).fillColor(C.sub)
@@ -1297,7 +1306,9 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
   }
 
   function drawSummaryHeader() {
-    const headers = ['Period', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total Issued'];
+    const headers = residentialOnly
+      ? ['Period', 'Schools']
+      : ['Period', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total Issued'];
     headers.forEach((h, i) => {
       cell(COL_X[i], y, COLS[i], ROW_H, C.brand);
       cellText(h, COL_X[i], y, COLS[i], ROW_H, { size: 9, bold: true, color: C.white, align: i === 0 ? 'left' : 'center' });
@@ -1307,21 +1318,24 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
 
   function drawDailyHeader() {
     const subTop = y + ROW_H;
-    const subLabels = ['Date', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total'];
+    const subLabels = residentialOnly
+      ? ['Date', 'Schools']
+      : ['Date', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total'];
+    const p2Start = 1 + subLabels.length;
     // Day cell spans both header rows; grouped Period 1 / Period 2 on top.
     cell(COL_X[0], y, COLS[0], 2 * ROW_H, C.brand);
     cellText('Day', COL_X[0], y, COLS[0], 2 * ROW_H, { size: 9, bold: true, color: C.white, align: 'left' });
-    const p1W = COLS.slice(1, 7).reduce((a, b) => a + b, 0);
-    const p2W = COLS.slice(7, 13).reduce((a, b) => a + b, 0);
+    const p1W = COLS.slice(1, p2Start).reduce((a, b) => a + b, 0);
+    const p2W = COLS.slice(p2Start, p2Start + subLabels.length).reduce((a, b) => a + b, 0);
     cell(COL_X[1], y, p1W, ROW_H, C.groupP1);
     cellText(p1Label, COL_X[1], y, p1W, ROW_H, { size: 9, bold: true, color: C.white });
-    cell(COL_X[7], y, p2W, ROW_H, C.groupP2);
-    cellText(p2Label, COL_X[7], y, p2W, ROW_H, { size: 9, bold: true, color: C.white });
+    cell(COL_X[p2Start], y, p2W, ROW_H, C.groupP2);
+    cellText(p2Label, COL_X[p2Start], y, p2W, ROW_H, { size: 9, bold: true, color: C.white });
     subLabels.forEach((label, i) => {
       cell(COL_X[1 + i], subTop, COLS[1 + i], ROW_H, C.brand);
       cellText(label, COL_X[1 + i], subTop, COLS[1 + i], ROW_H, { size: 8.5, bold: true, color: C.white, align: i === 0 ? 'left' : 'center' });
-      cell(COL_X[7 + i], subTop, COLS[7 + i], ROW_H, C.brand);
-      cellText(label, COL_X[7 + i], subTop, COLS[7 + i], ROW_H, { size: 8.5, bold: true, color: C.white, align: i === 0 ? 'left' : 'center' });
+      cell(COL_X[p2Start + i], subTop, COLS[p2Start + i], ROW_H, C.brand);
+      cellText(label, COL_X[p2Start + i], subTop, COLS[p2Start + i], ROW_H, { size: 8.5, bold: true, color: C.white, align: i === 0 ? 'left' : 'center' });
     });
     y += 2 * ROW_H;
   }
@@ -1355,8 +1369,14 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
   for (const data of reportData) {
     const p1 = data.period1 || {};
     const p2 = data.period2 || {};
-    const p1Vals = [p1.RMK_quantity, p1.RMD_quantity, p1.RMKCET_quantity, p1.RMKSCHOOL_quantity, p1.Issued_quantity].map(Number);
-    const p2Vals = [p2.RMK_quantity, p2.RMD_quantity, p2.RMKCET_quantity, p2.RMKSCHOOL_quantity, p2.Issued_quantity].map(Number);
+    const p1Vals = (residentialOnly
+      ? [p1.RMKSCHOOL_quantity]
+      : [p1.RMK_quantity, p1.RMD_quantity, p1.RMKCET_quantity, p1.RMKSCHOOL_quantity, p1.Issued_quantity]
+    ).map(Number);
+    const p2Vals = (residentialOnly
+      ? [p2.RMKSCHOOL_quantity]
+      : [p2.RMK_quantity, p2.RMD_quantity, p2.RMKCET_quantity, p2.RMKSCHOOL_quantity, p2.Issued_quantity]
+    ).map(Number);
     const diffVals = p2Vals.map((v, i) => v - (p1Vals[i] || 0));
 
     if (isMonthly && Array.isArray(data.monthly) && data.monthly.length) {
@@ -1382,16 +1402,25 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
         y += 20;
 
         drawSummaryHeader();
-        const rowVals = (p) => (p ? ['Period', p.RMK_quantity, p.RMD_quantity, p.RMKCET_quantity, p.RMKSCHOOL_quantity, p.Issued_quantity].map((v, i) => (i === 0 ? v : num(v))) : null);
+        const rowVals = (p) => {
+          if (!p) return null;
+          const cols = residentialOnly
+            ? ['Period', p.RMKSCHOOL_quantity]
+            : ['Period', p.RMK_quantity, p.RMD_quantity, p.RMKCET_quantity, p.RMKSCHOOL_quantity, p.Issued_quantity];
+          return cols.map((v, i) => (i === 0 ? v : num(v)));
+        };
+        const emptyCols = residentialOnly ? ['-'] : ['-', '-', '-', '-', '-'];
         if (month.period1) drawRow(['Period 1', ...rowVals(month.period1).slice(1)], { bg: C.labelBg, bold: true });
-        else drawRow(['Period 1', '-', '-', '-', '-', '-'], { bg: C.labelBg, bold: true });
+        else drawRow(['Period 1', ...emptyCols], { bg: C.labelBg, bold: true });
         if (month.period2) drawRow(['Period 2', ...rowVals(month.period2).slice(1)], { bg: C.labelBg, bold: true });
-        else drawRow(['Period 2', '-', '-', '-', '-', '-'], { bg: C.labelBg, bold: true });
+        else drawRow(['Period 2', ...emptyCols], { bg: C.labelBg, bold: true });
 
         if (!unmatched && month.difference) {
           const d = month.difference;
           drawRow(
-            ['Difference', num(d.RMK_quantity), num(d.RMD_quantity), num(d.RMKCET_quantity), num(d.RMKSCHOOL_quantity), num(d.Issued_quantity)],
+            residentialOnly
+              ? ['Difference', num(d.RMKSCHOOL_quantity)]
+              : ['Difference', num(d.RMK_quantity), num(d.RMD_quantity), num(d.RMKCET_quantity), num(d.RMKSCHOOL_quantity), num(d.Issued_quantity)],
             { bg: C.totalBg, bold: true, diffFrom: 1 }
           );
         } else if (unmatched) {
@@ -1420,16 +1449,23 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
         const d1 = p1Days[d];
         const d2 = p2Days[d];
         const bg = d % 2 === 0 ? C.rowA : C.rowB;
-        const cells = [
-          `Day ${d + 1}`,
-          d1 ? d1.date : '-', d1 ? num(d1.RMK_quantity) : '-', d1 ? num(d1.RMD_quantity) : '-',
-          d1 ? num(d1.RMKCET_quantity) : '-', d1 ? num(d1.RMKSCHOOL_quantity) : '-', d1 ? num(d1.Issued_quantity) : '-',
-          d2 ? d2.date : '-', d2 ? num(d2.RMK_quantity) : '-', d2 ? num(d2.RMD_quantity) : '-',
-          d2 ? num(d2.RMKCET_quantity) : '-', d2 ? num(d2.RMKSCHOOL_quantity) : '-', d2 ? num(d2.Issued_quantity) : '-',
-        ];
+        const cells = residentialOnly
+          ? [
+              `Day ${d + 1}`,
+              d1 ? d1.date : '-', d1 ? num(d1.RMKSCHOOL_quantity) : '-',
+              d2 ? d2.date : '-', d2 ? num(d2.RMKSCHOOL_quantity) : '-',
+            ]
+          : [
+              `Day ${d + 1}`,
+              d1 ? d1.date : '-', d1 ? num(d1.RMK_quantity) : '-', d1 ? num(d1.RMD_quantity) : '-',
+              d1 ? num(d1.RMKCET_quantity) : '-', d1 ? num(d1.RMKSCHOOL_quantity) : '-', d1 ? num(d1.Issued_quantity) : '-',
+              d2 ? d2.date : '-', d2 ? num(d2.RMK_quantity) : '-', d2 ? num(d2.RMD_quantity) : '-',
+              d2 ? num(d2.RMKCET_quantity) : '-', d2 ? num(d2.RMKSCHOOL_quantity) : '-', d2 ? num(d2.Issued_quantity) : '-',
+            ];
+        const p2DateIdx = residentialOnly ? 3 : 7;
         cells.forEach((v, i) => {
           cell(COL_X[i], y, COLS[i], ROW_H, bg);
-          cellText(v, COL_X[i], y, COLS[i], ROW_H, { size: 8.5, align: i < 2 || i === 7 ? 'left' : 'center' });
+          cellText(v, COL_X[i], y, COLS[i], ROW_H, { size: 8.5, align: i < 2 || i === p2DateIdx ? 'left' : 'center' });
         });
         y += ROW_H;
       }

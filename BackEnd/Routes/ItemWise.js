@@ -580,6 +580,7 @@ router.post('/send-report', async (req, res) => {
 
     const isMonthly = monthly === true || monthly === 'true';
     const isDaily = daily === true || daily === 'true';
+    const isResidentialOnly = req.body.residentialOnly === true || req.body.residentialOnly === 'true';
 
     // Generate report data for all items
     const reportData = [];
@@ -622,8 +623,11 @@ router.post('/send-report', async (req, res) => {
     }
 
     // Generate PDF (shared generator/alignment with the other reports)
-    const pdfBuffer = await generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2, isMonthly, isDaily);
-    const filename = generateReportFilename('Item Wise Comparison', `${fdate1}_to_${tdate2}`);
+    const pdfBuffer = await generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2, isMonthly, isDaily, isResidentialOnly);
+    const filename = generateReportFilename(
+      isResidentialOnly ? 'Residential Item Wise Comparison' : 'Item Wise Comparison',
+      `${fdate1}_to_${tdate2}`
+    );
 
     // Send email — same pattern as Category/Monthly/etc. (no extra verify() connection)
     await sendEmail({

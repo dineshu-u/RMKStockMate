@@ -270,7 +270,8 @@ function toolNavigateTo(args = {}) {
       error: `Unknown route "${args.route}". Use one of: ${VALID_ROUTES.join(', ')}.`,
     };
   }
-  return { route, navigateTo: route };
+  const filters = args.filters && typeof args.filters === 'object' ? args.filters : null;
+  return { route, navigateTo: route, filters };
 }
 
 // ---------------------------------------------------------------------
@@ -462,6 +463,20 @@ const TOOLS = [
         type: 'object',
         properties: {
           route: { type: 'string', description: `One of: ${VALID_ROUTES.join(', ')}.` },
+          filters: {
+            type: 'object',
+            description: 'Optional report filters to auto-apply on the destination page.',
+            properties: {
+              items: { type: 'array', items: { type: 'string' } },
+              fdate1: { type: 'string', description: 'Period 1 start date (YYYY-MM-DD)' },
+              tdate1: { type: 'string', description: 'Period 1 end date (YYYY-MM-DD)' },
+              fdate2: { type: 'string', description: 'Period 2 start date (YYYY-MM-DD)' },
+              tdate2: { type: 'string', description: 'Period 2 end date (YYYY-MM-DD)' },
+              mode: { type: 'string', enum: ['summary', 'monthly', 'daily'] },
+              month: { type: 'string' },
+              year: { type: 'string' },
+            },
+          },
         },
         required: ['route'],
       },
@@ -486,6 +501,7 @@ function buildSystemPrompt() {
       '/dashboard/reports/item-wise (item-wise report), /dashboard/reports/monthly, /dashboard/reports/category-wise, ' +
       '/dashboard/reports/comparison, /dashboard/reports/categorycomparison, /dashboard/attendance (mark attendance), ' +
       '/dashboard/attendance-report, /dashboard/purchase, /dashboard/dispatch, /dashboard/vendors, /dashboard/eventlist.',
+    'Whenever the user asks to open a report with a time period (e.g., "this month", "last month", "last 7 days") or specific items/mode, always compute the exact YYYY-MM-DD dates from today\'s date and pass them in navigate_to.filters.',
     'send_report_email never sends by itself: the app shows the user an Approve button first. Only call it when the user clearly asks to email/send a report and the recipient, items and both periods are known; otherwise ask for the missing detail first.',
     'If a tool returns an error, explain it simply and ask the user for the missing or corrected detail.',
   ].join('\n');
@@ -577,7 +593,7 @@ function sanitizeHistory(body) {
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
     .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 4000) }))
     .filter((m) => m.content.length > 0)
-    .slice(-10);
+    .slice(-8);
 }
 
 function parseToolArgs(call) {
@@ -633,6 +649,7 @@ router.post('/agent', async (req, res) => {
 
     const messages = [{ role: 'system', content: buildSystemPrompt() }, ...history];
     let navigateRoute = null;
+    let navigateFilters = null;
     let finalReply = '';
 
     const debug = process.env.AI_AGENT_DEBUG === 'true';
@@ -704,6 +721,7 @@ router.post('/agent', async (req, res) => {
 
         if (name === 'navigate_to' && result && result.navigateTo) {
           navigateRoute = result.navigateTo;
+          if (result.filters) navigateFilters = result.filters;
         }
 
         messages.push({
@@ -726,11 +744,20 @@ router.post('/agent', async (req, res) => {
       reply: finalReply,
       navigateTo: navigateRoute,
       route: navigateRoute,
+      filters: navigateFilters,
     });
   } catch (error) {
     console.error('AI Agent error:', error);
     const statusCode = error.statusCode || 502;
-    const friendly = error.friendlyMessage || 'Sorry, something went wrong in the AI Assistant. Please try again.';
+    const rawMsg = String(error.message || '').toLowerCase();
+    const isContextLimit =
+      statusCode === 413 ||
+      rawMsg.includes('context') ||
+      rawMsg.includes('too large') ||
+      rawMsg.includes('token');
+    const friendly = isContextLimit
+      ? 'This chat has grown too long. Please click "New Chat" in the top-right to start a fresh session.'
+      : error.friendlyMessage || 'Sorry, something went wrong in the AI Assistant. Please try again.';
     return res.status(statusCode).json({ status: 'error', reply: friendly, message: friendly });
   }
 });

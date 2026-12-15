@@ -48,6 +48,7 @@ function resolveSmtpConfig(env = process.env) {
     host,
     port,
     secure,
+    family: 4,
     // On STARTTLS ports (587/25) require the upgrade before sending auth.
     requireTLS: port === 587 || port === 25,
     auth: {

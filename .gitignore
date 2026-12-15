@@ -1,0 +1,5 @@
+node_modules/
+BackEnd/.env
+.env
+dist/
+build/

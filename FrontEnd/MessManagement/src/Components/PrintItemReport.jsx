@@ -296,6 +296,7 @@ const PrintItemReport = () => {
   const [message, setMessage] = useState('Please find attached the Item-Wise Period Comparison Report.');
   const [isSending, setIsSending] = useState(false);
   const [confirmingSend, setConfirmingSend] = useState(false);
+  const [residentialOnly, setResidentialOnly] = useState(false);
 
   // Get current dates and items from ItemReport via ref
   const getReportData = () => {
@@ -399,7 +400,8 @@ const PrintItemReport = () => {
         fdate2: f2,
         tdate2: t2,
         monthly: monthlyView,
-        daily: dailyView
+        daily: dailyView,
+        residentialOnly
       };
 
       await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/item/send-report`, params);
@@ -415,11 +417,22 @@ const PrintItemReport = () => {
     }
   };
 
-  const openSendModal = () => {
+  const openSendModal = (isResidential = false) => {
     if (getSelectedItems().length === 0) {
       toast.error('Please select at least one item first, then send the email.');
       return;
     }
+    setResidentialOnly(Boolean(isResidential));
+    setSubject(
+      isResidential
+        ? 'RMKStockMate - Residential (Schools) Item-Wise Comparison Report'
+        : 'RMKStockMate - Item-Wise Period Comparison Report'
+    );
+    setMessage(
+      isResidential
+        ? 'Please find attached the Residential (Schools) Item-Wise Period Comparison Report.'
+        : 'Please find attached the Item-Wise Period Comparison Report.'
+    );
     setConfirmingSend(false);
     setIsSendModalOpen(true);
   };
@@ -427,6 +440,7 @@ const PrintItemReport = () => {
   const closeSendModal = () => {
     setIsSendModalOpen(false);
     setConfirmingSend(false);
+    setResidentialOnly(false);
     setRecipientEmail('');
     setSubject('RMKStockMate - Item-Wise Period Comparison Report');
     setMessage('Please find attached the Item-Wise Period Comparison Report.');
@@ -436,8 +450,9 @@ const PrintItemReport = () => {
     const reportData = getReportData();
     const f1 = reportData.f1 || 'period1';
     const t2 = reportData.t2 || 'period2';
-    // Matches backend generateReportFilename('Item Wise Comparison', `${f1}_to_${t2}`)
-    return `RMKStockMate_item_wise_comparison_${f1}_to_${t2}.pdf`;
+    return residentialOnly
+      ? `RMKStockMate_residential_item_wise_comparison_${f1}_to_${t2}.pdf`
+      : `RMKStockMate_item_wise_comparison_${f1}_to_${t2}.pdf`;
   })();
 
   return (
@@ -449,7 +464,8 @@ const PrintItemReport = () => {
           pageStyle="@page { size: landscape; margin: 10mm; }"
         />
         <ExportButton onClick={handleExport}>Download Excel</ExportButton>
-        <SendButton onClick={openSendModal} disabled={isSending}>Send Email</SendButton>
+        <SendButton onClick={() => openSendModal(false)} disabled={isSending}>Send Email</SendButton>
+        <SendButton onClick={() => openSendModal(true)} disabled={isSending}>Residential mail</SendButton>
       </ButtonContainer>
       <ReportContainer>
         <div ref={contentRef}>
@@ -477,7 +493,7 @@ const PrintItemReport = () => {
 
             {confirmingSend ? (
               <ConfirmBox>
-                <h3>Send this report email?</h3>
+                <h3>{residentialOnly ? 'Send Residential Item Comparison Report?' : 'Send this report email?'}</h3>
                 <p>
                   To: <strong>{recipientEmail.trim()}</strong>
                   <br />

@@ -451,7 +451,8 @@ function AgentDrawer() {
   const navigateIfRequested = (data) => {
     const route = data?.navigateTo || data?.route || data?.navigate_to;
     if (route) {
-      navigate(route);
+      const filters = data?.filters ? { ...data.filters, _ts: Date.now() } : { _ts: Date.now() };
+      navigate(route, { state: { aiFilters: filters } });
       setIsOpen(false);
       return true;
     }
@@ -468,8 +469,12 @@ function AgentDrawer() {
     setIsLoading(true);
 
     try {
+      const slidingWindow = nextMessages
+        .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+        .slice(-8)
+        .map((m) => ({ role: m.role, content: m.content }));
       const res = await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/ai/agent`, {
-        messages: nextMessages,
+        messages: slidingWindow,
       });
       const data = res.data || {};
 
@@ -569,13 +574,35 @@ function AgentDrawer() {
               <h2>StockMate Assistant</h2>
               <p>Ask about stock, reports or attendance. Drag the top bar to move me.</p>
             </div>
-            <CloseButton
-              type="button"
-              aria-label="Close assistant"
-              onClick={() => setIsOpen(false)}
-            >
-              ×
-            </CloseButton>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setMessages([]);
+                  setPendingConfirmation(null);
+                  setInput('');
+                }}
+                style={{
+                  background: 'rgba(255,255,255,0.16)',
+                  color: '#ffffff',
+                  border: '1px solid rgba(255,255,255,0.35)',
+                  borderRadius: 6,
+                  padding: '4px 10px',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                New Chat
+              </button>
+              <CloseButton
+                type="button"
+                aria-label="Close assistant"
+                onClick={() => setIsOpen(false)}
+              >
+                ×
+              </CloseButton>
+            </div>
           </DrawerHeader>
 
           <MessagesArea ref={messagesRef} aria-live="polite">
