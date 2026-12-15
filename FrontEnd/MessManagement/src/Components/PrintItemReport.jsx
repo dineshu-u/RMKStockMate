@@ -436,7 +436,8 @@ const PrintItemReport = () => {
     const reportData = getReportData();
     const f1 = reportData.f1 || 'period1';
     const t2 = reportData.t2 || 'period2';
-    return `RMKStockMate_Item_Wise_Comparison_${f1}_to_${t2}.pdf`;
+    // Matches backend generateReportFilename('Item Wise Comparison', `${f1}_to_${t2}`)
+    return `RMKStockMate_item_wise_comparison_${f1}_to_${t2}.pdf`;
   })();
 
   return (

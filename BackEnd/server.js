@@ -19,6 +19,7 @@ const Itemwise = require('./Routes/ItemWise');
 const Event = require('./Routes/event');
 const attendanceRtr = require('./Routes/Attendance');
 const eventItemsRtr = require('./Routes/eventItems');
+const agentRtr = require('./Routes/Agent');
 const db = require('./db');
 app.use(cors());
 app.use(express.json());
@@ -36,6 +37,7 @@ app.use('/event',Event);
 app.use('/graph',graphItem);
 app.use('/attendance',attendanceRtr);
 app.use('/eventItems',eventItemsRtr);
+app.use('/ai',agentRtr);
 const JWT_SECRET = 'rmkecmessmanagement-IT-2022-2026';
 
 app.post('/login', (req, res) => {

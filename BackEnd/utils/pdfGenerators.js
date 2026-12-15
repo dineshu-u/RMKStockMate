@@ -1175,12 +1175,297 @@ async function generateAttendancePDF(reportData, info = {}) {
   return await docToBuffer(doc);
 }
 
+// ---------------------------------------------------------------------
+// Item-wise comparison reports (summary | monthly | daily).
+// Uses the same design tokens, page chrome, centered tables and footer
+// placement as generateCategoryComparisonPDF above, so every emailed PDF
+// has the same alignment: titles/periods centered, tables centered on the
+// page, 26pt rows, repeated page chrome, footer on the last page only.
+// reportData items: { item, period1, period2, monthly?, daily? } where each
+// period exposes RMK_quantity, RMD_quantity, RMKCET_quantity,
+// RMKSCHOOL_quantity, Issued_quantity (same as GET /item/report).
+// ---------------------------------------------------------------------
+
+async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2, isMonthly = false, isDaily = false) {
+  const doc = createDoc(true);
+
+  const PAGE_W = 841.89; // A4 landscape
+  const MARGIN = 40;
+  const TABLE_TOP = 188.6;
+  const ROW_H = 26;
+  const ROW_BOTTOM_LIMIT = 526.6;
+  const FOOTER_Y = 540;
+  const usableW = PAGE_W - 2 * MARGIN;
+
+  const C = {
+    brand: '#164863',
+    groupP1: '#1f5f86',
+    groupP2: '#2a7890',
+    border: '#cbd5e1',
+    rowA: '#ffffff',
+    rowB: '#f8fafc',
+    labelBg: '#f1f5f9',
+    text: '#1e293b',
+    sub: '#334155',
+    muted: '#64748b',
+    pos: '#059669',
+    neg: '#dc2626',
+    totalBg: '#e2e8f0',
+    white: '#ffffff',
+  };
+
+  const num = (v) => Number(v || 0).toFixed(2);
+  const p1Label = `Period 1 (${fdate1} to ${tdate1})`;
+  const p2Label = `Period 2 (${fdate2} to ${tdate2})`;
+
+  // --- Table geometry (centered, like the other comparison reports) ---
+  const SUMMARY_COLS = [201, 112, 112, 112, 112, 111]; // Period + 5 quantity cols = 760
+  const DAILY_COLS = [44, 62, 54, 54, 54, 54, 58, 62, 54, 54, 54, 54, 58]; // Day + P1(6) + P2(6) = 762
+  let COLS = isDaily ? DAILY_COLS : SUMMARY_COLS;
+  let TABLE_W = COLS.reduce((a, b) => a + b, 0);
+  let TABLE_X = MARGIN + (usableW - TABLE_W) / 2;
+  let COL_X = [];
+  const layoutTable = () => {
+    TABLE_W = COLS.reduce((a, b) => a + b, 0);
+    TABLE_X = MARGIN + (usableW - TABLE_W) / 2;
+    COL_X = [];
+    let acc = TABLE_X;
+    COLS.forEach((w) => { COL_X.push(acc); acc += w; });
+  };
+  layoutTable();
+
+  function cell(x, y, w, h, fill) {
+    doc.fillColor(fill).rect(x, y, w, h).fill();
+    doc.strokeColor(C.border).lineWidth(1).rect(x, y, w, h).stroke();
+  }
+
+  function cellText(str, x, y, w, h, opts = {}) {
+    const { size = 9, bold = false, color = C.text, align = 'center' } = opts;
+    const s = String(str == null ? '' : str);
+    if (!s) return;
+    const tx = align === 'left' ? x + 8 : x + 4;
+    const tw = align === 'left' ? w - 16 : w - 8;
+
+    // Shrink, then ellipsize, so long values can never overlap the next cell.
+    let fitSize = size;
+    let outStr = s;
+    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fitSize);
+    if (doc.widthOfString(outStr) > tw) {
+      while (fitSize > 7 && doc.widthOfString(outStr) > tw) {
+        fitSize -= 0.5;
+        doc.fontSize(fitSize);
+      }
+      if (doc.widthOfString(outStr) > tw) {
+        while (outStr.length > 1 && doc.widthOfString(outStr + '...') > tw) {
+          outStr = outStr.slice(0, -1);
+        }
+        outStr += '...';
+      }
+    }
+
+    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fitSize).fillColor(color);
+    const ty = y + (h - fitSize) / 2 + 1.2;
+    doc.text(outStr, tx, ty, { width: tw, align, lineBreak: false });
+    doc.fillColor('#000000');
+  }
+
+  // Page chrome only (titles + periods); table headers are drawn per section.
+  function drawChrome() {
+    doc.font('Helvetica-Bold').fontSize(20).fillColor(C.brand)
+      .text('R.M.K. GROUP OF INSTITUTIONS', MARGIN, 42, { width: usableW, align: 'center', lineBreak: false });
+    doc.font('Helvetica-Bold').fontSize(13).fillColor(C.brand)
+      .text('FOOD MANAGEMENT SYSTEM', MARGIN, 72, { width: usableW, align: 'center', lineBreak: false });
+    doc.font('Helvetica-Bold').fontSize(16).fillColor(C.brand)
+      .text('ITEM-WISE COMPARISON REPORT', MARGIN, 94, { width: usableW, align: 'center', lineBreak: false });
+    doc.font('Helvetica').fontSize(10).fillColor(C.sub)
+      .text(`Period 1: ${fdate1} to ${tdate1}`, MARGIN, 122, { width: usableW, align: 'center', lineBreak: false });
+    doc.font('Helvetica').fontSize(10).fillColor(C.sub)
+      .text(`Period 2: ${fdate2} to ${tdate2}`, MARGIN, 138, { width: usableW, align: 'center', lineBreak: false });
+    doc.font('Helvetica').fontSize(9).fillColor(C.muted)
+      .text(`Generated: ${new Date().toLocaleDateString()}`, MARGIN, 156, { width: usableW, align: 'center', lineBreak: false });
+    doc.fillColor('#000000');
+    y = TABLE_TOP;
+  }
+
+  function newPage() {
+    doc.addPage();
+    drawChrome();
+  }
+
+  function ensureSpace(needed) {
+    if (y + needed > ROW_BOTTOM_LIMIT) newPage();
+  }
+
+  function drawSummaryHeader() {
+    const headers = ['Period', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total Issued'];
+    headers.forEach((h, i) => {
+      cell(COL_X[i], y, COLS[i], ROW_H, C.brand);
+      cellText(h, COL_X[i], y, COLS[i], ROW_H, { size: 9, bold: true, color: C.white, align: i === 0 ? 'left' : 'center' });
+    });
+    y += ROW_H;
+  }
+
+  function drawDailyHeader() {
+    const subTop = y + ROW_H;
+    const subLabels = ['Date', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total'];
+    // Day cell spans both header rows; grouped Period 1 / Period 2 on top.
+    cell(COL_X[0], y, COLS[0], 2 * ROW_H, C.brand);
+    cellText('Day', COL_X[0], y, COLS[0], 2 * ROW_H, { size: 9, bold: true, color: C.white, align: 'left' });
+    const p1W = COLS.slice(1, 7).reduce((a, b) => a + b, 0);
+    const p2W = COLS.slice(7, 13).reduce((a, b) => a + b, 0);
+    cell(COL_X[1], y, p1W, ROW_H, C.groupP1);
+    cellText(p1Label, COL_X[1], y, p1W, ROW_H, { size: 9, bold: true, color: C.white });
+    cell(COL_X[7], y, p2W, ROW_H, C.groupP2);
+    cellText(p2Label, COL_X[7], y, p2W, ROW_H, { size: 9, bold: true, color: C.white });
+    subLabels.forEach((label, i) => {
+      cell(COL_X[1 + i], subTop, COLS[1 + i], ROW_H, C.brand);
+      cellText(label, COL_X[1 + i], subTop, COLS[1 + i], ROW_H, { size: 8.5, bold: true, color: C.white, align: i === 0 ? 'left' : 'center' });
+      cell(COL_X[7 + i], subTop, COLS[7 + i], ROW_H, C.brand);
+      cellText(label, COL_X[7 + i], subTop, COLS[7 + i], ROW_H, { size: 8.5, bold: true, color: C.white, align: i === 0 ? 'left' : 'center' });
+    });
+    y += 2 * ROW_H;
+  }
+
+  function drawRow(values, opts = {}) {
+    const { bg = C.rowA, bold = false } = opts;
+    values.forEach((v, i) => {
+      cell(COL_X[i], y, COLS[i], ROW_H, bg);
+      const isDiffValue = opts.diffFrom !== undefined && i >= opts.diffFrom;
+      const color = isDiffValue ? (Number(v) >= 0 ? C.pos : C.neg) : C.text;
+      cellText(v, COL_X[i], y, COLS[i], ROW_H, {
+        size: 9,
+        bold,
+        color,
+        align: i === 0 ? 'left' : 'center',
+      });
+    });
+    y += ROW_H;
+  }
+
+  function drawHeading(text) {
+    doc.font('Helvetica-Bold').fontSize(13).fillColor(C.brand)
+      .text(text, TABLE_X, y, { width: TABLE_W, align: 'left', lineBreak: false });
+    doc.fillColor('#000000');
+    y += 22;
+  }
+
+  let y = TABLE_TOP;
+  drawChrome();
+
+  for (const data of reportData) {
+    const p1 = data.period1 || {};
+    const p2 = data.period2 || {};
+    const p1Vals = [p1.RMK_quantity, p1.RMD_quantity, p1.RMKCET_quantity, p1.RMKSCHOOL_quantity, p1.Issued_quantity].map(Number);
+    const p2Vals = [p2.RMK_quantity, p2.RMD_quantity, p2.RMKCET_quantity, p2.RMKSCHOOL_quantity, p2.Issued_quantity].map(Number);
+    const diffVals = p2Vals.map((v, i) => v - (p1Vals[i] || 0));
+
+    if (isMonthly && Array.isArray(data.monthly) && data.monthly.length) {
+      ensureSpace(30 + 3 * ROW_H);
+      drawHeading(`Item: ${data.item}`);
+
+      data.monthly.forEach((month, mIdx) => {
+        const unmatched = month.unmatched !== undefined;
+        const dataRows = unmatched ? 3 : 4; // header + period rows (+ difference)
+        ensureSpace(52 + dataRows * ROW_H + ROW_H);
+
+        const p1MonthStr = month.period1 ? `${month.period1.monthName} ${month.period1.year}` : 'No corresponding month in Period 1';
+        const p2MonthStr = month.period2 ? `${month.period2.monthName} ${month.period2.year}` : 'No corresponding month in Period 2';
+        doc.font('Helvetica-Bold').fontSize(12).fillColor(C.brand)
+          .text(`MONTH ${month.comparisonIndex || mIdx + 1}`, TABLE_X, y, { width: TABLE_W, align: 'left', lineBreak: false });
+        y += 18;
+        doc.font('Helvetica').fontSize(9.5).fillColor(C.sub)
+          .text(`Period 1: ${p1MonthStr}`, TABLE_X, y, { width: TABLE_W, align: 'left', lineBreak: false });
+        y += 14;
+        doc.font('Helvetica').fontSize(9.5).fillColor(C.sub)
+          .text(`Period 2: ${p2MonthStr}`, TABLE_X, y, { width: TABLE_W, align: 'left', lineBreak: false });
+        doc.fillColor('#000000');
+        y += 20;
+
+        drawSummaryHeader();
+        const rowVals = (p) => (p ? ['Period', p.RMK_quantity, p.RMD_quantity, p.RMKCET_quantity, p.RMKSCHOOL_quantity, p.Issued_quantity].map((v, i) => (i === 0 ? v : num(v))) : null);
+        if (month.period1) drawRow(['Period 1', ...rowVals(month.period1).slice(1)], { bg: C.labelBg, bold: true });
+        else drawRow(['Period 1', '-', '-', '-', '-', '-'], { bg: C.labelBg, bold: true });
+        if (month.period2) drawRow(['Period 2', ...rowVals(month.period2).slice(1)], { bg: C.labelBg, bold: true });
+        else drawRow(['Period 2', '-', '-', '-', '-', '-'], { bg: C.labelBg, bold: true });
+
+        if (!unmatched && month.difference) {
+          const d = month.difference;
+          drawRow(
+            ['Difference', num(d.RMK_quantity), num(d.RMD_quantity), num(d.RMKCET_quantity), num(d.RMKSCHOOL_quantity), num(d.Issued_quantity)],
+            { bg: C.totalBg, bold: true, diffFrom: 1 }
+          );
+        } else if (unmatched) {
+          const label = month.unmatched === 'period1'
+            ? 'No corresponding month in Period 1'
+            : 'No corresponding month in Period 2';
+          cell(TABLE_X, y, TABLE_W, ROW_H, C.totalBg);
+          cellText(label, TABLE_X, y, TABLE_W, ROW_H, { size: 9, bold: true, color: C.neg, align: 'left' });
+          y += ROW_H;
+        }
+        y += 14; // gap between months
+      });
+    } else if (isDaily && data.daily) {
+      ensureSpace(30 + 2 * ROW_H + 2 * ROW_H);
+      drawHeading(`Item: ${data.item}`);
+      drawDailyHeader();
+
+      const p1Days = data.daily.period1 || [];
+      const p2Days = data.daily.period2 || [];
+      const maxDays = Math.max(p1Days.length, p2Days.length);
+      for (let d = 0; d < maxDays; d++) {
+        if (y + ROW_H > ROW_BOTTOM_LIMIT) {
+          newPage();
+          drawDailyHeader();
+        }
+        const d1 = p1Days[d];
+        const d2 = p2Days[d];
+        const bg = d % 2 === 0 ? C.rowA : C.rowB;
+        const cells = [
+          `Day ${d + 1}`,
+          d1 ? d1.date : '-', d1 ? num(d1.RMK_quantity) : '-', d1 ? num(d1.RMD_quantity) : '-',
+          d1 ? num(d1.RMKCET_quantity) : '-', d1 ? num(d1.RMKSCHOOL_quantity) : '-', d1 ? num(d1.Issued_quantity) : '-',
+          d2 ? d2.date : '-', d2 ? num(d2.RMK_quantity) : '-', d2 ? num(d2.RMD_quantity) : '-',
+          d2 ? num(d2.RMKCET_quantity) : '-', d2 ? num(d2.RMKSCHOOL_quantity) : '-', d2 ? num(d2.Issued_quantity) : '-',
+        ];
+        cells.forEach((v, i) => {
+          cell(COL_X[i], y, COLS[i], ROW_H, bg);
+          cellText(v, COL_X[i], y, COLS[i], ROW_H, { size: 8.5, align: i < 2 || i === 7 ? 'left' : 'center' });
+        });
+        y += ROW_H;
+      }
+      if (maxDays === 0) {
+        cell(TABLE_X, y, TABLE_W, ROW_H, C.rowA);
+        cellText('No data for these dates.', TABLE_X, y, TABLE_W, ROW_H, { size: 9, color: C.sub, align: 'center' });
+        y += ROW_H;
+      }
+    } else {
+      // Summary view.
+      ensureSpace(30 + 4 * ROW_H);
+      drawHeading(`Item: ${data.item}`);
+      drawSummaryHeader();
+      drawRow([p1Label, ...p1Vals.map(num)], { bg: C.labelBg, bold: true });
+      drawRow([p2Label, ...p2Vals.map(num)], { bg: C.labelBg, bold: true });
+      drawRow(['Difference (Period 2 - Period 1)', ...diffVals.map(num)], { bg: C.totalBg, bold: true, diffFrom: 1 });
+    }
+
+    y += 18; // gap between items
+  }
+
+  // Footer on the last page only, at the same position as the other reports.
+  doc.font('Helvetica-Oblique').fontSize(8).fillColor(C.muted)
+    .text('RMKStockMate Food Management System', MARGIN, FOOTER_Y, { width: usableW, align: 'center', lineBreak: false });
+  doc.fillColor('#000000');
+
+  return docToBuffer(doc);
+}
+
 module.exports = {
   generateCategoryComparisonPDF,
   generateMonthlyMatrixComparisonPDF,
   generateMonthlyLedgerPDF,
   generateCategorySummaryPDF,
   generateAttendancePDF,
+  generateItemComparisonPDF,
   drawHeader,
   drawTable,
   createDoc,

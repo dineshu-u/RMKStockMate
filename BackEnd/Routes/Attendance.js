@@ -633,3 +633,9 @@ router.post('/send-report', async (req, res) => {
 });
 
 module.exports = router;
+// Reused by the AI Agent route (Routes/Agent.js) for get_attendance_report.
+module.exports.loadConfig = loadConfig;
+module.exports.fetchRecords = fetchRecords;
+module.exports.buildDaily = buildDaily;
+module.exports.buildRange = buildRange;
+module.exports.buildMonthly = buildMonthly;

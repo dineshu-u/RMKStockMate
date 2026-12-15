@@ -20,6 +20,7 @@ import PrintCategoryComparison from "./Components/PrintCategoryComparison.jsx";
 import VendorList from "./Components/VendorList.jsx";
 import Attendance from "./Components/Attendance.jsx";
 import PrintAttendanceReport from "./Components/PrintAttendanceReport.jsx";
+import AgentDrawer from "./Components/AgentDrawer.jsx";
 function ScrollToTop() {
   const { pathname } = useLocation();
 
@@ -43,6 +44,7 @@ function App() {
             <Route path="dispatch" element={<Dispatch />} />
             <Route path="purchase" element={<Purchase/>} />
             <Route path="available" element={<AvailableStock />} />
+            <Route path="stocks" element={<AvailableStock />} />
             <Route path="reports" element={<Reports />} />
             <Route path="add" element={<AddItems />} />
             <Route path="reports/monthly" element={<PrintMonthlyReport />} />
@@ -58,6 +60,8 @@ function App() {
             <Route path="attendance-report" element={<PrintAttendanceReport />} />
           </Route>
         </Routes>
+        {/* "Ask Assistant" drawer — only renders on /dashboard pages. */}
+        <AgentDrawer />
       </Router>
     </div>
   );
