@@ -791,6 +791,11 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
   const formatRupee = (num) =>
     `₹${Number(num || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+  // Items still available to add (not already selected), in catalog order.
+  // With autoHighlight on the Autocomplete below, the top filtered option is
+  // highlighted, so pressing Enter adds it (MUI's own Enter handling).
+  const availableItemOptions = itemsList.filter((i) => !selectedItems.includes(i.item));
+
   const p1FromStr = f1 && dayjs(f1).isValid() ? dayjs(f1).format('YYYY-MM-DD') : '';
   const p1ToStr = t1 && dayjs(t1).isValid() ? dayjs(t1).format('YYYY-MM-DD') : '';
   const p2FromStr = f2 && dayjs(f2).isValid() ? dayjs(f2).format('YYYY-MM-DD') : '';
@@ -813,7 +818,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
         {/* Step 1: Multi-Item Selection Area */}
         <StepSection>
           <StepHeading>Step 1: Select Items</StepHeading>
-          <StepHelp>Choose one or more items to compare. Click an item, then it appears below.</StepHelp>
+          <StepHelp>Choose one or more items to compare. Type to search, then press Enter to add the top match — or click an item.</StepHelp>
           <MultiSelectContainer>
             <MultiSelectHeader>
               <label htmlFor="item-select">Items to Compare ({selectedItems.length} selected):</label>
@@ -830,7 +835,8 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                 size="small"
                 blurOnSelect
                 clearOnBlur
-                options={itemsList.filter((i) => !selectedItems.includes(i.item))}
+                autoHighlight
+                options={availableItemOptions}
                 value={null}
                 inputValue={itemSearchInput}
                 onInputChange={(_event, newInputValue, reason) => {
@@ -850,7 +856,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                 renderInput={(params) => (
                   <TextField
                     {...params}
-                    placeholder="Search and select items..."
+                    placeholder="Search and select items... (press Enter for top match)"
                     aria-label="Choose an item to add"
                   />
                 )}

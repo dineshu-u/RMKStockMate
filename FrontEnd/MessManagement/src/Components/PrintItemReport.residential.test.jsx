@@ -63,10 +63,9 @@ describe('PrintItemReport Residential mail', () => {
 
     // Wait for the item catalog default selection to be ready.
     // No item is auto-selected on open — choose one explicitly.
-    await user.selectOptions(
-      await screen.findByLabelText('Choose an item to add'),
-      'CHICKEN'
-    );
+    const itemInput = await screen.findByPlaceholderText(/Search and select items/);
+    await user.click(itemInput);
+    await user.type(itemInput, 'chi{Enter}');
     expect(await screen.findByText(/Item: CHICKEN/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Residential mail' }));
@@ -107,10 +106,9 @@ describe('PrintItemReport Residential mail', () => {
     const user = userEvent.setup({ delay: null });
     renderPage();
     // No item is auto-selected on open — choose one explicitly.
-    await user.selectOptions(
-      await screen.findByLabelText('Choose an item to add'),
-      'CHICKEN'
-    );
+    const itemInput = await screen.findByPlaceholderText(/Search and select items/);
+    await user.click(itemInput);
+    await user.type(itemInput, 'chi{Enter}');
     expect(await screen.findByText(/Item: CHICKEN/)).toBeInTheDocument();
 
     const sendButtons = screen.getAllByRole('button', { name: 'Send Email' });

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import axios from 'axios';
 import { ItemReport } from './ItemReport';
@@ -102,6 +103,23 @@ describe('ItemReport aiFilters', () => {
       String(url).includes('/item/report')
     );
     expect(reportCalls).toHaveLength(0);
+  });
+
+  it('pressing Enter in the item search adds the top match', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(
+      <MemoryRouter initialEntries={['/dashboard/reports/item-wise']}>
+        <ItemReport />
+      </MemoryRouter>
+    );
+
+    const input = await screen.findByLabelText('Choose an item to add');
+    await user.click(input);
+    await user.type(input, 'chi');
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByText(/1 selected/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Item: CHICKEN/)).length).toBeGreaterThan(0);
   });
 
   it('day-wise view shows Qty/₹ sub-columns, sticky Day and a Total footer row', async () => {
