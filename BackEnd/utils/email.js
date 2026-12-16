@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer');
+const dns = require('dns');
 
 let transporter = null;
 
@@ -65,14 +66,104 @@ function getTransporter() {
   return transporter;
 }
 
+// ---------------------------------------------------------------------
+// Resilient sending: cycle through every IPv4 address of the SMTP host.
+// Some networks intermittently cannot reach one Gmail IP/port route
+// (ETIMEDOUT / EHOSTUNREACH / ESOCKET at connect time), which used to
+// fail the whole send. Retrying the next IP automatically means the
+// user never has to click "Send" a second time.
+// ---------------------------------------------------------------------
+
+const MAX_SEND_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 1000;
+
+const TRANSIENT_CONNECT_CODES = [
+  'ETIMEDOUT', 'ESOCKET', 'ECONNRESET', 'ECONNREFUSED',
+  'ECONNECTION', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN', 'ENOTFOUND',
+];
+
+/**
+ * True only for failures while establishing the SMTP connection
+ * (nodemailer command 'CONN'), where the server never accepted the
+ * message — safe to retry without risking a duplicate email.
+ */
+function isTransientConnectionError(error) {
+  if (!error) return false;
+  if (error.command && error.command !== 'CONN') return false;
+  return TRANSIENT_CONNECT_CODES.includes(error.code);
+}
+
+async function resolveHostIps(host) {
+  try {
+    const ips = await dns.promises.resolve4(host);
+    return Array.isArray(ips) && ips.length ? ips : [host];
+  } catch (error) {
+    console.warn(
+      `[email] DNS resolve4 failed for ${host} (${error.code || error.message}); using hostname directly.`
+    );
+    return [host];
+  }
+}
+
+async function withIpRetry(action) {
+  const baseConfig = resolveSmtpConfig();
+  const emailHost = baseConfig.host;
+  const ips = await resolveHostIps(emailHost);
+
+  let lastError;
+  for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt++) {
+    const ip = ips[(attempt - 1) % ips.length];
+    const config = {
+      ...baseConfig,
+      host: ip,
+      family: 4,
+      // SNI/cert verification against the real hostname while dialing the IP.
+      tls: { servername: emailHost },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 20000,
+    };
+
+    const transporterForAttempt = nodemailer.createTransport(config);
+    try {
+      return await action(transporterForAttempt);
+    } catch (error) {
+      if (error && error.code === 'EAUTH') {
+        // Wrong credentials will never succeed on retry — fail fast.
+        const authError = new Error(
+          `Email authentication failed for "${baseConfig.auth.user || emailHost}". ` +
+            'Please check EMAIL_USER and EMAIL_APP_PASSWORD in BackEnd/.env.'
+        );
+        authError.code = 'EAUTH';
+        authError.cause = error;
+        throw authError;
+      }
+
+      lastError = error;
+      if (!isTransientConnectionError(error) || attempt === MAX_SEND_ATTEMPTS) {
+        throw error;
+      }
+      console.warn(
+        `[email] Attempt ${attempt}/${MAX_SEND_ATTEMPTS} via ${ip}:${config.port} failed ` +
+          `(${error.code || error.message}); retrying next IP in ${RETRY_DELAY_MS / 1000}s...`
+      );
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    } finally {
+      try {
+        if (typeof transporterForAttempt.close === 'function') transporterForAttempt.close();
+      } catch (_) {
+        // Closing an idle/failed transport is best-effort.
+      }
+    }
+  }
+  throw lastError;
+}
+
 async function verifyTransporter() {
-  const t = getTransporter();
-  await t.verify();
+  return withIpRetry((t) => t.verify());
 }
 
 async function sendEmail({ to, subject, text, html, attachments }) {
-  const t = getTransporter();
-
   const mailOptions = {
     from: (process.env.EMAIL_USER || '').trim(),
     to,
@@ -82,7 +173,7 @@ async function sendEmail({ to, subject, text, html, attachments }) {
     attachments
   };
 
-  return await t.sendMail(mailOptions);
+  return withIpRetry((t) => t.sendMail(mailOptions));
 }
 
 function generateReportFilename(reportType, dateRange) {
@@ -94,6 +185,8 @@ function generateReportFilename(reportType, dateRange) {
 module.exports = {
   getTransporter,
   resolveSmtpConfig,
+  resolveHostIps,
+  isTransientConnectionError,
   verifyTransporter,
   sendEmail,
   generateReportFilename
