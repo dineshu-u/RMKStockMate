@@ -7,7 +7,8 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import axios from 'axios';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import { HashLoader } from 'react-spinners'; 
+import { HashLoader } from 'react-spinners';
+import { Autocomplete, TextField } from '@mui/material';
 import dayjs from 'dayjs';
 const Container = styled.div`
   h1 {
@@ -210,6 +211,27 @@ const Purchase = () => {
     setRows(prevRows => prevRows.filter(row => row.id !== id));
   };
   
+  const handleAddSingleRow = () => {
+    const newRow = { id: Date.now(), sno: rows.length + 1, item: '', category: '', quantity: '', amount: '' };
+    setRows((prev) => [...prev, newRow]);
+    setTimeout(() => {
+      itemInputRefs.current[newRow.id]?.focus();
+    }, 0);
+  };
+
+  const itemInputRefs = useRef({});
+
+  const handleLastInputKeyDown = (e, index) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (index === rows.length - 1) {
+      handleAddSingleRow();
+    } else {
+      const nextRow = rows[index + 1];
+      if (nextRow) itemInputRefs.current[nextRow.id]?.focus();
+    }
+  };
+
   const handleAddRows = () => {
     const numberOfRows = parseInt(numRecordsRef.current.value, 10);
     if (numberOfRows > 0) {
@@ -364,16 +386,29 @@ const Purchase = () => {
             <tr key={row.id}>
               <td className="sno">{row.sno}</td>
               <td>
-                <select
-                  value={row.item}
-                  className="item-select"
-                  onChange={(e) => handleInputChange(row.id, 'item', e.target.value)}
-                >
-                  <option value="">Select item</option>
-                  {items.map((item) => (
-                    <option key={item.item} value={item.item}>{item.item}</option>
-                  ))}
-                </select>
+                <Autocomplete
+                  size="small"
+                  fullWidth
+                  options={items}
+                  value={items.find((i) => i.item === row.item) || null}
+                  onChange={(_e, newVal) => handleInputChange(row.id, 'item', newVal ? newVal.item : '')}
+                  getOptionLabel={(option) => (option.category ? `${option.item} (${option.category})` : option.item)}
+                  isOptionEqualToValue={(option, val) => option.item === val.item}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      inputRef={(el) => {
+                        if (typeof params.inputRef === 'function') {
+                          params.inputRef(el);
+                        } else if (params.inputRef) {
+                          params.inputRef.current = el;
+                        }
+                        itemInputRefs.current[row.id] = el;
+                      }}
+                      placeholder="Select item"
+                    />
+                  )}
+                />
               </td>
               <td>{row.category}</td>
               <td>
@@ -388,8 +423,8 @@ const Purchase = () => {
                 <input
                   type="number"
                   value={row.amount}
-                  onChange={(e) => handleInputChange(row.id, 'amount', e.target.value)
-                  }
+                  onChange={(e) => handleInputChange(row.id, 'amount', e.target.value)}
+                  onKeyDown={(e) => handleLastInputKeyDown(e, index)}
                   required
                 />
               </td>

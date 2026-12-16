@@ -7,7 +7,8 @@ import styled from 'styled-components';
 import axios from 'axios';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import { HashLoader } from 'react-spinners'; 
+import { HashLoader } from 'react-spinners';
+import { Autocomplete, TextField } from '@mui/material';
 import dayjs from 'dayjs';
 const Container = styled.div`
   h1 {
@@ -266,6 +267,37 @@ function Dispatch() {
     fetchData();
   }, []);
 
+  const itemInputRefs = useRef({});
+
+  const handleLastInputKeyDown = (e, index) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (index === rows.length - 1) {
+      handleAddSingleRow();
+    } else {
+      const nextRow = rows[index + 1];
+      if (nextRow) itemInputRefs.current[nextRow.id]?.focus();
+    }
+  };
+
+  const handleAddSingleRow = () => {
+    const newRow = {
+      id: Date.now(),
+      sno: rows.length + 1,
+      item: '',
+      quantity: '',
+      rmk: '',
+      rmd: '',
+      rmkcet: '',
+      school: '',
+      currentQuantity: '',
+    };
+    setRows((prev) => [...prev, newRow]);
+    setTimeout(() => {
+      itemInputRefs.current[newRow.id]?.focus();
+    }, 0);
+  };
+
   const handleAddRows = () => {
     const numberOfRows = parseInt(numRecordsRef.current.value, 10);
     if (numberOfRows > 0) {
@@ -428,16 +460,33 @@ function Dispatch() {
           </tr>
         </thead>
         <tbody>
-          {rows.map(row => (
+          {rows.map((row, index) => (
             <tr key={row.id}>
               <td className='sno'>{row.sno}</td>
               <td>
-                <select className="item-select" value={row.item} onChange={(e) => handleInputChange(row.id, 'item', e.target.value)}>
-                  <option value="">SELECT</option>
-                  {items.map((item, index) => (
-                    <option key={index} value={item.item}>{item.item}</option>
-                  ))}
-                </select>
+                <Autocomplete
+                  size="small"
+                  fullWidth
+                  options={items}
+                  value={items.find((i) => i.item === row.item) || null}
+                  onChange={(_e, newVal) => handleInputChange(row.id, 'item', newVal ? newVal.item : '')}
+                  getOptionLabel={(option) => (option.category ? `${option.item} (${option.category})` : option.item)}
+                  isOptionEqualToValue={(option, val) => option.item === val.item}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      inputRef={(el) => {
+                        if (typeof params.inputRef === 'function') {
+                          params.inputRef(el);
+                        } else if (params.inputRef) {
+                          params.inputRef.current = el;
+                        }
+                        itemInputRefs.current[row.id] = el;
+                      }}
+                      placeholder="Select item"
+                    />
+                  )}
+                />
               </td>
               <td>
                 <input
@@ -492,6 +541,7 @@ function Dispatch() {
                   value={row.currentQuantity}
                   placeholder="Current Quantity"
                   onChange={(e) => handleInputChange(row.id, 'currentQuantity', e.target.value)}
+                  onKeyDown={(e) => handleLastInputKeyDown(e, index)}
                 />
               </td>
               <td>

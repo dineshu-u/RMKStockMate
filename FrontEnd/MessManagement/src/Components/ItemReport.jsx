@@ -6,6 +6,7 @@ import { HashLoader } from 'react-spinners';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
+import { Autocomplete, TextField } from '@mui/material';
 import { useLocation } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { thisMonthVsLastMonth, last7DaysVsPrevious7Days } from '../utils/reportDatePresets';
@@ -141,25 +142,6 @@ const SearchSelectRow = styled.div`
   gap: 12px;
   align-items: center;
   flex-wrap: wrap;
-`;
-
-const SelectInput = styled.select`
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 2px solid #164863;
-  font-size: 16px;
-  flex: 1;
-  min-width: 250px;
-  background-color: #f8fafc;
-  outline: none;
-  font-weight: 600;
-  color: #164863;
-  cursor: pointer;
-
-  &:focus {
-    border-color: #4caf50;
-    box-shadow: 0 0 6px rgba(76, 175, 80, 0.4);
-  }
 `;
 
 const ChipsWrapper = styled.div`
@@ -612,7 +594,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
   // Master catalog
   const [itemsList, setItemsList] = useState([]);
   const [selectedItems, setSelectedItems] = useState([]);
-  const [currentSelectValue, setCurrentSelectValue] = useState('');
+  const [itemSearchInput, setItemSearchInput] = useState('');
   
   // Results & Loading
   const [comparisonResults, setComparisonResults] = useState([]);
@@ -665,16 +647,6 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
         setValidationError("Sorry, we couldn't load the list of items. Please refresh the page and try again.");
       });
   }, []);
-
-  // Handler to add item to multi-select
-  const handleAddItem = (itemName) => {
-    if (!itemName) return;
-    if (!selectedItems.includes(itemName)) {
-      setSelectedItems(prev => [...prev, itemName]);
-      setValidationError('');
-    }
-    setCurrentSelectValue('');
-  };
 
   // Handler to remove item from multi-select
   const handleRemoveItem = (itemName) => {
@@ -852,19 +824,37 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
             </MultiSelectHeader>
 
             <SearchSelectRow>
-              <SelectInput
+              <Autocomplete
                 id="item-select"
-                aria-label="Choose an item to add"
-                value={currentSelectValue}
-                onChange={(e) => handleAddItem(e.target.value)}
-              >
-                <option value="">-- Choose an item to add --</option>
-                {itemsList.map((i, idx) => (
-                  <option key={idx} value={i.item} disabled={selectedItems.includes(i.item)}>
-                    {i.item} ({i.category}) {selectedItems.includes(i.item) ? '✓' : ''}
-                  </option>
-                ))}
-              </SelectInput>
+                fullWidth
+                size="small"
+                blurOnSelect
+                clearOnBlur
+                options={itemsList.filter((i) => !selectedItems.includes(i.item))}
+                value={null}
+                inputValue={itemSearchInput}
+                onInputChange={(_event, newInputValue, reason) => {
+                  if (reason !== 'reset') {
+                    setItemSearchInput(newInputValue);
+                  }
+                }}
+                onChange={(_event, newValue) => {
+                  if (newValue && !selectedItems.includes(newValue.item)) {
+                    setSelectedItems((prev) => [...prev, newValue.item]);
+                    setValidationError('');
+                  }
+                  setItemSearchInput('');
+                }}
+                getOptionLabel={(option) => `${option.item} (${option.category})`}
+                isOptionEqualToValue={(option, val) => option.item === val.item}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    placeholder="Search and select items..."
+                    aria-label="Choose an item to add"
+                  />
+                )}
+              />
             </SearchSelectRow>
 
             {/* Selected Item Chips */}

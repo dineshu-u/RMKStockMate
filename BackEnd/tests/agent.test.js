@@ -5,6 +5,7 @@ const {
   normalizeRoute,
   isValidDateString,
 } = require('../utils/agentValidation');
+const { safeSerializeToolResult } = require('../Routes/Agent');
 
 test('validateSelectQuery accepts a plain SELECT', () => {
   const res = validateSelectQuery('SELECT item, quantity FROM current ORDER BY item');
@@ -67,4 +68,18 @@ test('isValidDateString is strict about YYYY-MM-DD', () => {
   assert.equal(isValidDateString('2024-02-29'), true);
   assert.equal(isValidDateString('15-03-2026'), false);
   assert.equal(isValidDateString('2026-3-5'), false);
+});
+
+test('safeSerializeToolResult trims oversized arrays without breaking JSON', () => {
+  const bigItems = Array.from({ length: 200 }, (_, i) => ({
+    item: `ITEM_${i}`,
+    quantity: i,
+    category: 'VEGETABLES',
+  }));
+  const serialized = safeSerializeToolResult({ totalCount: 200, items: bigItems }, 800);
+  const parsed = JSON.parse(serialized);
+  assert.equal(parsed.truncated, true);
+  assert.equal(parsed.totalCount, 200);
+  assert.ok(parsed.shownCount < 200);
+  assert.ok(serialized.length <= 800);
 });

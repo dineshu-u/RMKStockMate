@@ -14,12 +14,12 @@ const Test = styled.div`
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  justify-content: flex-start;
+  justify-content: center;
 `;
 
 const ButtonContainer = styled.div`
   display: flex;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 16px;
   margin: 0 0 16px;
   z-index: 10;
@@ -33,7 +33,7 @@ const ReportContainer = styled.div`
 
 /* Blue for print / download (view actions), green for sending. */
 const PrintButton = styled.button`
-  background-color: #164863;
+  background-color: #0f4c6c;
   border: none;
   color: white;
   padding: 12px 22px;
@@ -46,12 +46,12 @@ const PrintButton = styled.button`
   transition: background-color 0.3s;
 
   &:hover {
-    background-color: #0d3449;
+    background-color: #0a3750;
   }
 `;
 
 const ExportButton = styled.button`
-  background-color: #1565c0;
+  background-color: #15803d;
   border: none;
   color: white;
   padding: 12px 22px;
@@ -64,12 +64,12 @@ const ExportButton = styled.button`
   transition: background-color 0.3s;
 
   &:hover {
-    background-color: #0d47a1;
+    background-color: #166534;
   }
 `;
 
 const SendButton = styled.button`
-  background-color: #2e7d32;
+  background-color: #ea580c;
   border: none;
   color: white;
   padding: 12px 22px;
@@ -82,7 +82,30 @@ const SendButton = styled.button`
   transition: background-color 0.3s;
 
   &:hover:not(:disabled) {
-    background-color: #1b5e20;
+    background-color: #c2410c;
+  }
+
+  &:disabled {
+    background-color: #9e9e9e;
+    cursor: not-allowed;
+  }
+`;
+
+const ResidentialButton = styled.button`
+  background-color: #6d28d9;
+  border: none;
+  color: white;
+  padding: 12px 22px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  transition: background-color 0.3s;
+
+  &:hover:not(:disabled) {
+    background-color: #5b21b6;
   }
 
   &:disabled {
@@ -465,7 +488,7 @@ const PrintItemReport = () => {
         />
         <ExportButton onClick={handleExport}>Download Excel</ExportButton>
         <SendButton onClick={() => openSendModal(false)} disabled={isSending}>Send Email</SendButton>
-        <SendButton onClick={() => openSendModal(true)} disabled={isSending}>Residential mail</SendButton>
+        <ResidentialButton onClick={() => openSendModal(true)} disabled={isSending}>Residential mail</ResidentialButton>
       </ButtonContainer>
       <ReportContainer>
         <div ref={contentRef}>

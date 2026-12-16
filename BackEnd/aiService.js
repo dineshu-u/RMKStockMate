@@ -10,7 +10,7 @@ function isApiKeyConfigured() {
   return Boolean(key && key.trim() && key.trim() !== 'PASTE_YOUR_NVIDIA_API_KEY_HERE');
 }
 
-async function callNvidiaNIM(messages, { max_tokens = 600, temperature = 0.2 } = {}) {
+async function callNvidiaNIM(messages, { max_tokens = 600, temperature = 0 } = {}) {
   if (!isApiKeyConfigured()) {
     const err = new Error('NVIDIA_API_KEY is not configured.');
     err.code = 'AI_NOT_CONFIGURED';
@@ -68,7 +68,8 @@ async function answerMessQuestion(question, summaryContext) {
     '2. Start with a 1-sentence direct answer, followed by concise bullet points when listing items or campuses.',
     '3. Format all currency in INR (₹) with commas (e.g., ₹12,450).',
     '4. If a requested metric is 0 or missing in the JSON, state that clearly without guessing.',
-    '5. Never offer to run SQL, modify data, or send emails—you are strictly read-only.',
+    '5. Only state item names, quantities, INR amounts, dates, and campus names that appear verbatim in the JSON.',
+    '6. Never offer to run SQL, modify data, or send emails—you are strictly read-only.',
   ].join('\n');
 
   const userPrompt = `Summary Data:\n${JSON.stringify(summaryContext)}\n\nUser Question: ${question}`;
@@ -78,7 +79,7 @@ async function answerMessQuestion(question, summaryContext) {
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
     ],
-    { max_tokens: 600, temperature: 0.2 }
+    { max_tokens: 600, temperature: 0 }
   );
 }
 
@@ -102,7 +103,7 @@ async function generateDashboardBriefing(summaryContext) {
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
     ],
-    { max_tokens: 600, temperature: 0.2 }
+    { max_tokens: 600, temperature: 0 }
   );
 
   const bullets = raw
@@ -151,7 +152,7 @@ async function parsePeriodQuery(userText, validItems = [], todayDate) {
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userText },
     ],
-    { max_tokens: 600, temperature: 0.1 }
+    { max_tokens: 600, temperature: 0 }
   );
 
   const cleaned = raw
@@ -204,7 +205,7 @@ async function summarizeComparison(compactSummaryJson) {
       { role: 'system', content: systemPrompt },
       { role: 'user', content: JSON.stringify(compactSummaryJson) },
     ],
-    { max_tokens: 600, temperature: 0.2 }
+    { max_tokens: 600, temperature: 0 }
   );
 
   return raw

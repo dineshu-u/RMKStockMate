@@ -30,7 +30,38 @@ const NVIDIA_API_URL =
 // unless NVIDIA_MODEL overrides it in BackEnd/.env.
 const DEFAULT_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const MAX_ITERATIONS = 6;
-const MAX_TOOL_RESULT_CHARS = 12000;
+const MAX_TOOL_RESULT_CHARS = 6000;
+
+function safeSerializeToolResult(result, maxChars = MAX_TOOL_RESULT_CHARS) {
+  const full = JSON.stringify(result);
+  if (full.length <= maxChars) return full;
+
+  if (result && typeof result === 'object' && !Array.isArray(result)) {
+    const clone = { ...result, truncated: true };
+    const arrayKey = ['items', 'rows', 'records', 'data'].find((k) => Array.isArray(clone[k]));
+    if (arrayKey) {
+      const original = clone[arrayKey];
+      if (clone.totalCount === undefined) clone.totalCount = original.length;
+      let len = original.length;
+      while (len > 0) {
+        len = Math.floor(len / 2);
+        clone[arrayKey] = original.slice(0, len);
+        clone.shownCount = len;
+        const attempt = JSON.stringify(clone);
+        if (attempt.length <= maxChars) return attempt;
+      }
+      clone[arrayKey] = [];
+      clone.shownCount = 0;
+      return JSON.stringify(clone).slice(0, maxChars);
+    }
+  }
+
+  return JSON.stringify({
+    truncated: true,
+    note: 'Tool output exceeded size limit.',
+    preview: full.slice(0, Math.max(0, maxChars - 120)),
+  });
+}
 const CONFIRMATION_TTL_MS = 15 * 60 * 1000;
 // One report period may span at most a year (keeps tool results/PDFs sane).
 const MAX_PERIOD_DAYS = 366;
@@ -489,6 +520,7 @@ function buildSystemPrompt() {
     'You are the StockMate Assistant for RMKStockMate, a mess/food stock management app used by non-technical staff.',
     `Today's date is ${todayString()}. All dates you pass to tools must be in YYYY-MM-DD format.`,
     'Answer in simple, plain English. Keep replies short and clear. Use numbers returned by tools; never invent stock, dates or totals.',
+    'STRICT GROUNDING: Only state item names, quantities, INR amounts, dates, and campus names that appear verbatim in tool results from this request. Never estimate, extrapolate, or guess missing values. If a tool returns an error or no matching records, state clearly that the data could not be retrieved or no records matched. When truncated is true, explicitly state that only the shown subset is listed alongside the exact totalCount.',
     'Use tools whenever the user asks about stock, comparisons, attendance, opening a page, or sending a report.',
     'FORMAT every reply for quick scanning by an older user, in this exact structure:',
     '1. Start with ONE short plain-English takeaway sentence (no tool jargon, no numbering), e.g. "Chicken stock had no purchases or issues in either period."',
@@ -507,7 +539,7 @@ function buildSystemPrompt() {
   ].join('\n');
 }
 
-async function callNvidia(messages) {
+async function callNvidia(messages, useTools = true) {
   const apiKey = (process.env.NVIDIA_API_KEY || '').trim();
   if (!apiKey) {
     throw friendlyError(
@@ -535,12 +567,11 @@ async function callNvidia(messages) {
       body: JSON.stringify({
         model,
         messages,
-        temperature: 0.1,
-        tools: TOOLS,
-        tool_choice: 'auto',
-        // Headroom for reasoning models, whose thinking tokens count
-        // against max_tokens before any visible reply/tool call.
-        max_tokens: 2048,
+        temperature: 0,
+        ...(useTools ? { tools: TOOLS, tool_choice: 'auto' } : {}),
+        reasoning_effort: 'none',
+        chat_template_kwargs: { enable_thinking: false },
+        max_tokens: 1024,
       }),
     });
   } catch (err) {
@@ -654,8 +685,11 @@ router.post('/agent', async (req, res) => {
 
     const debug = process.env.AI_AGENT_DEBUG === 'true';
 
+    let lastToolKey = null;
+    let calledAnyTool = false;
+
     for (let step = 0; step < MAX_ITERATIONS; step++) {
-      const assistantMessage = await callNvidia(messages);
+      const assistantMessage = await callNvidia(messages, true);
       messages.push(assistantMessage);
 
       if (debug) {
@@ -705,6 +739,21 @@ router.post('/agent', async (req, res) => {
           });
         }
 
+        const toolKey = `${name}:${JSON.stringify(args)}`;
+        if (toolKey === lastToolKey) {
+          messages.push({
+            role: 'tool',
+            tool_call_id: call.id,
+            name,
+            content: JSON.stringify({
+              warning: 'Already fetched this exact data above. Summarize it for the user now.',
+            }),
+          });
+          continue;
+        }
+        lastToolKey = toolKey;
+        calledAnyTool = true;
+
         let result;
         try {
           result = await executeReadTool(name, args);
@@ -728,9 +777,14 @@ router.post('/agent', async (req, res) => {
           role: 'tool',
           tool_call_id: call.id,
           name,
-          content: JSON.stringify(result).slice(0, MAX_TOOL_RESULT_CHARS),
+          content: safeSerializeToolResult(result, MAX_TOOL_RESULT_CHARS),
         });
       }
+    }
+
+    if (!finalReply && calledAnyTool && !navigateRoute) {
+      const summaryMsg = await callNvidia(messages, false);
+      finalReply = typeof summaryMsg.content === 'string' ? summaryMsg.content.trim() : '';
     }
 
     if (!finalReply) {
@@ -805,3 +859,4 @@ module.exports = router;
 module.exports.validateSelectQuery = validateSelectQuery;
 module.exports.normalizeRoute = normalizeRoute;
 module.exports.pendingActions = pendingActions;
+module.exports.safeSerializeToolResult = safeSerializeToolResult;
