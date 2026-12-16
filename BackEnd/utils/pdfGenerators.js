@@ -1187,14 +1187,30 @@ async function generateAttendancePDF(reportData, info = {}) {
 // ---------------------------------------------------------------------
 
 async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tdate2, isMonthly = false, isDaily = false, residentialOnly = false) {
-  const doc = createDoc(true);
+  // residentialOnly may be a boolean or an options object { residentialOnly: true }.
+  residentialOnly =
+    residentialOnly === true ||
+    residentialOnly === 'true' ||
+    (residentialOnly && typeof residentialOnly === 'object' &&
+      (residentialOnly.residentialOnly === true || residentialOnly.reportScope === 'residential'));
+  // Day-Wise tables (25 cols full / 9 cols residential) use A3 landscape
+  // with compact 24pt margins so dates/rates/amounts never truncate; all
+  // other views stay on A4 landscape with the shared chrome positions.
+  const wideDaily = isDaily;
+  const doc = wideDaily
+    ? new PDFDocument({ margin: 24, size: 'A3', layout: 'landscape' })
+    : createDoc(true);
 
-  const PAGE_W = 841.89; // A4 landscape
-  const MARGIN = 40;
+  // Helvetica (WinAnsi) has no ₹ glyph (it rendered as a superscript ¹), so
+  // PDF headers use "Rs." instead of the ₹ symbol.
+  const rupeeLabel = 'Rs.';
+
+  const PAGE_W = wideDaily ? 1190.55 : 841.89; // A3 / A4 landscape
+  const MARGIN = wideDaily ? 24 : 40;
   const TABLE_TOP = 188.6;
   const ROW_H = 26;
-  const ROW_BOTTOM_LIMIT = 526.6;
-  const FOOTER_Y = 540;
+  const ROW_BOTTOM_LIMIT = wideDaily ? 770 : 526.6;
+  const FOOTER_Y = wideDaily ? 786 : 540;
   const usableW = PAGE_W - 2 * MARGIN;
 
   const C = {
@@ -1223,8 +1239,9 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
     ? [380, 380] // Period + Schools = 760
     : [201, 112, 112, 112, 112, 111]; // Period + 5 quantity cols = 760
   const DAILY_COLS = residentialOnly
-    ? [80, 170, 170, 170, 170] // Day + P1(2) + P2(2) = 760
-    : [44, 62, 54, 54, 54, 54, 58, 62, 54, 54, 54, 54, 58]; // Day + P1(6) + P2(6) = 762
+    ? [56, 120, 110, 110, 150, 120, 110, 110, 150] // Day + P1(Date/Rate/Qty/Rs.) + P2(...) = 1036 (A3)
+    : [44, 70, 62, 36, 47, 36, 47, 36, 47, 36, 47, 36, 47, 70, 62, 36, 47, 36, 47, 36, 47, 36, 47, 36, 47]; // Day + P1(Date/Rate + 5×(Qty/Rs.)) + P2(...) = 1138 (A3)
+  const dailyPerPeriod = residentialOnly ? 4 : 12; // Date + Rate + (Qty, Rs.) per college, per period
   let COLS = isDaily ? DAILY_COLS : SUMMARY_COLS;
   let TABLE_W = COLS.reduce((a, b) => a + b, 0);
   let TABLE_X = MARGIN + (usableW - TABLE_W) / 2;
@@ -1253,13 +1270,18 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
     // Shrink, then ellipsize, so long values can never overlap the next cell.
     let fitSize = size;
     let outStr = s;
-    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fitSize);
+    const fontName = opts.fontName || (bold ? 'Helvetica-Bold' : 'Helvetica');
+    doc.font(fontName).fontSize(fitSize);
     if (doc.widthOfString(outStr) > tw) {
-      while (fitSize > 7 && doc.widthOfString(outStr) > tw) {
+      // Day-Wise cells pass noEllipsis: shrink to 6.5pt and draw in full
+      // (column widths are sized so this never actually overflows) rather
+      // than truncating with "...".
+      const minSize = opts.noEllipsis ? 6.5 : 7;
+      while (fitSize > minSize && doc.widthOfString(outStr) > tw) {
         fitSize -= 0.5;
         doc.fontSize(fitSize);
       }
-      if (doc.widthOfString(outStr) > tw) {
+      if (!opts.noEllipsis && doc.widthOfString(outStr) > tw) {
         while (outStr.length > 1 && doc.widthOfString(outStr + '...') > tw) {
           outStr = outStr.slice(0, -1);
         }
@@ -1267,7 +1289,7 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
       }
     }
 
-    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fitSize).fillColor(color);
+    doc.font(fontName).fontSize(fitSize).fillColor(color);
     const ty = y + (h - fitSize) / 2 + 1.2;
     doc.text(outStr, tx, ty, { width: tw, align, lineBreak: false });
     doc.fillColor('#000000');
@@ -1317,27 +1339,57 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
   }
 
   function drawDailyHeader() {
-    const subTop = y + ROW_H;
-    const subLabels = residentialOnly
-      ? ['Date', 'Schools']
-      : ['Date', 'RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total'];
-    const p2Start = 1 + subLabels.length;
-    // Day cell spans both header rows; grouped Period 1 / Period 2 on top.
-    cell(COL_X[0], y, COLS[0], 2 * ROW_H, C.brand);
-    cellText('Day', COL_X[0], y, COLS[0], 2 * ROW_H, { size: 9, bold: true, color: C.white, align: 'left' });
+    // Three header rows: Day (spans 3) + grouped periods; Date and Rate
+    // (each spans 2) + college names (each spanning Qty/Rs.); then Qty/Rs.
+    const colleges = residentialOnly
+      ? ['Schools']
+      : ['RMKEC', 'RMDEC', 'RMKCET', 'Schools', 'Total'];
+    const perPeriod = 2 + colleges.length * 2; // Date + Rate + (Qty, Rs.) per college
+    const p2Start = 1 + perPeriod;
+    const midTop = y + ROW_H;
+    const subTop = y + 2 * ROW_H;
+    const H = { size: 7, bold: true, color: C.white, noEllipsis: true };
+
+    cell(COL_X[0], y, COLS[0], 3 * ROW_H, C.brand);
+    cellText('Day', COL_X[0], y, COLS[0], 3 * ROW_H, { ...H, align: 'left' });
+
     const p1W = COLS.slice(1, p2Start).reduce((a, b) => a + b, 0);
-    const p2W = COLS.slice(p2Start, p2Start + subLabels.length).reduce((a, b) => a + b, 0);
+    const p2W = COLS.slice(p2Start, p2Start + perPeriod).reduce((a, b) => a + b, 0);
     cell(COL_X[1], y, p1W, ROW_H, C.groupP1);
-    cellText(p1Label, COL_X[1], y, p1W, ROW_H, { size: 9, bold: true, color: C.white });
+    cellText(p1Label, COL_X[1], y, p1W, ROW_H, H);
     cell(COL_X[p2Start], y, p2W, ROW_H, C.groupP2);
-    cellText(p2Label, COL_X[p2Start], y, p2W, ROW_H, { size: 9, bold: true, color: C.white });
-    subLabels.forEach((label, i) => {
-      cell(COL_X[1 + i], subTop, COLS[1 + i], ROW_H, C.brand);
-      cellText(label, COL_X[1 + i], subTop, COLS[1 + i], ROW_H, { size: 8.5, bold: true, color: C.white, align: i === 0 ? 'left' : 'center' });
-      cell(COL_X[p2Start + i], subTop, COLS[p2Start + i], ROW_H, C.brand);
-      cellText(label, COL_X[p2Start + i], subTop, COLS[p2Start + i], ROW_H, { size: 8.5, bold: true, color: C.white, align: i === 0 ? 'left' : 'center' });
+    cellText(p2Label, COL_X[p2Start], y, p2W, ROW_H, H);
+
+    // Date and Rate cells span the college + Qty/Rs. rows.
+    cell(COL_X[1], midTop, COLS[1], 2 * ROW_H, C.brand);
+    cellText('Date', COL_X[1], midTop, COLS[1], 2 * ROW_H, { ...H, align: 'left' });
+    cell(COL_X[2], midTop, COLS[2], 2 * ROW_H, C.brand);
+    cellText('Rate (Rs./kg)', COL_X[2], midTop, COLS[2], 2 * ROW_H, { ...H, size: 6.5 });
+    cell(COL_X[p2Start], midTop, COLS[p2Start], 2 * ROW_H, C.brand);
+    cellText('Date', COL_X[p2Start], midTop, COLS[p2Start], 2 * ROW_H, { ...H, align: 'left' });
+    cell(COL_X[p2Start + 1], midTop, COLS[p2Start + 1], 2 * ROW_H, C.brand);
+    cellText('Rate (Rs./kg)', COL_X[p2Start + 1], midTop, COLS[p2Start + 1], 2 * ROW_H, { ...H, size: 6.5 });
+
+    colleges.forEach((label, ci) => {
+      const p1CollegeX = COL_X[3 + ci * 2];
+      const p1CollegeW = COLS[3 + ci * 2] + COLS[4 + ci * 2];
+      const p2CollegeX = COL_X[p2Start + 2 + ci * 2];
+      const p2CollegeW = COLS[p2Start + 2 + ci * 2] + COLS[p2Start + 3 + ci * 2];
+      cell(p1CollegeX, midTop, p1CollegeW, ROW_H, C.brand);
+      cellText(label, p1CollegeX, midTop, p1CollegeW, ROW_H, H);
+      cell(p2CollegeX, midTop, p2CollegeW, ROW_H, C.brand);
+      cellText(label, p2CollegeX, midTop, p2CollegeW, ROW_H, H);
+
+      cell(p1CollegeX, subTop, COLS[3 + ci * 2], ROW_H, C.brand);
+      cellText('Qty', p1CollegeX, subTop, COLS[3 + ci * 2], ROW_H, { ...H, size: 6.5 });
+      cell(p1CollegeX + COLS[3 + ci * 2], subTop, COLS[4 + ci * 2], ROW_H, C.brand);
+      cellText(rupeeLabel, p1CollegeX + COLS[3 + ci * 2], subTop, COLS[4 + ci * 2], ROW_H, { ...H, size: 6.5 });
+      cell(p2CollegeX, subTop, COLS[p2Start + 2 + ci * 2], ROW_H, C.brand);
+      cellText('Qty', p2CollegeX, subTop, COLS[p2Start + 2 + ci * 2], ROW_H, { ...H, size: 6.5 });
+      cell(p2CollegeX + COLS[p2Start + 2 + ci * 2], subTop, COLS[p2Start + 3 + ci * 2], ROW_H, C.brand);
+      cellText(rupeeLabel, p2CollegeX + COLS[p2Start + 2 + ci * 2], subTop, COLS[p2Start + 3 + ci * 2], ROW_H, { ...H, size: 6.5 });
     });
-    y += 2 * ROW_H;
+    y += 3 * ROW_H;
   }
 
   function drawRow(values, opts = {}) {
@@ -1434,7 +1486,51 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
         y += 14; // gap between months
       });
     } else if (isDaily && data.daily) {
-      ensureSpace(30 + 2 * ROW_H + 2 * ROW_H);
+      // [legacyQty, shortQty, legacyAmount, shortAmount] per college.
+      const dailyColleges = residentialOnly
+        ? [['RMKSCHOOL_quantity', 'schools', 'RMKSCHOOL_amount', 'schoolsAmount']]
+        : [
+            ['RMK_quantity', 'rmkec', 'RMK_amount', 'rmkecAmount'],
+            ['RMD_quantity', 'rmdec', 'RMD_amount', 'rmdecAmount'],
+            ['RMKCET_quantity', 'rmkcet', 'RMKCET_amount', 'rmkcetAmount'],
+            ['RMKSCHOOL_quantity', 'schools', 'RMKSCHOOL_amount', 'schoolsAmount'],
+            ['Issued_quantity', 'total', 'Issued_amount', 'totalAmount'],
+          ];
+      const qtyOf = (d, legacy, short) => (d ? Number(d[legacy] ?? d[short] ?? 0) : null);
+      const amtOf = (d, legacyA, shortA, legacyQ, shortQ) => {
+        if (!d) return null;
+        const amt = d[legacyA] ?? d[shortA];
+        if (amt !== undefined && amt !== null) return Number(amt);
+        const q = qtyOf(d, legacyQ, shortQ);
+        return d.rate ? q * Number(d.rate) : null;
+      };
+      const rateOf = (d) => {
+        if (!d) return '-';
+        const ur = Number(d.unitRate);
+        if (ur > 0) return num(ur);
+        if (d.unitRate !== undefined) return '-';
+        const tq = qtyOf(d, 'Issued_quantity', 'total');
+        const ta = amtOf(d, 'Issued_amount', 'totalAmount', 'Issued_quantity', 'total');
+        return tq > 0 && ta !== null ? num(ta / tq) : '-';
+      };
+      const dailyPeriodCells = (d) => [
+        d ? d.date : '-',
+        rateOf(d),
+        ...dailyColleges.flatMap(([legacyQ, shortQ, legacyA, shortA]) => {
+          const q = qtyOf(d, legacyQ, shortQ);
+          const a = amtOf(d, legacyA, shortA, legacyQ, shortQ);
+          return [q === null ? '-' : num(q), a === null ? '-' : num(a)];
+        }),
+      ];
+      // Rate is per-day only; the Total row always shows '-'.
+      const dailyTotalRate = () => '-';
+      const dailyTotalCells = (days) =>
+        dailyColleges.flatMap(([legacyQ, shortQ, legacyA, shortA]) => [
+          num(days.reduce((acc, d) => acc + (qtyOf(d, legacyQ, shortQ) || 0), 0)),
+          num(days.reduce((acc, d) => acc + (amtOf(d, legacyA, shortA, legacyQ, shortQ) || 0), 0)),
+        ]);
+
+      ensureSpace(30 + 3 * ROW_H + ROW_H);
       drawHeading(`Item: ${data.item}`);
       drawDailyHeader();
 
@@ -1449,23 +1545,36 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
         const d1 = p1Days[d];
         const d2 = p2Days[d];
         const bg = d % 2 === 0 ? C.rowA : C.rowB;
-        const cells = residentialOnly
-          ? [
-              `Day ${d + 1}`,
-              d1 ? d1.date : '-', d1 ? num(d1.RMKSCHOOL_quantity) : '-',
-              d2 ? d2.date : '-', d2 ? num(d2.RMKSCHOOL_quantity) : '-',
-            ]
-          : [
-              `Day ${d + 1}`,
-              d1 ? d1.date : '-', d1 ? num(d1.RMK_quantity) : '-', d1 ? num(d1.RMD_quantity) : '-',
-              d1 ? num(d1.RMKCET_quantity) : '-', d1 ? num(d1.RMKSCHOOL_quantity) : '-', d1 ? num(d1.Issued_quantity) : '-',
-              d2 ? d2.date : '-', d2 ? num(d2.RMK_quantity) : '-', d2 ? num(d2.RMD_quantity) : '-',
-              d2 ? num(d2.RMKCET_quantity) : '-', d2 ? num(d2.RMKSCHOOL_quantity) : '-', d2 ? num(d2.Issued_quantity) : '-',
-            ];
-        const p2DateIdx = residentialOnly ? 3 : 7;
+        const cells = [
+          `Day ${d + 1}`,
+          ...dailyPeriodCells(d1),
+          ...dailyPeriodCells(d2),
+        ];
+        const p2DateIdx = 1 + dailyPerPeriod;
         cells.forEach((v, i) => {
           cell(COL_X[i], y, COLS[i], ROW_H, bg);
-          cellText(v, COL_X[i], y, COLS[i], ROW_H, { size: 8.5, align: i < 2 || i === p2DateIdx ? 'left' : 'center' });
+          cellText(v, COL_X[i], y, COLS[i], ROW_H, { size: residentialOnly ? 7 : 6.5, noEllipsis: true, align: i === 0 || i === 1 || i === p2DateIdx ? 'left' : 'center' });
+        });
+        y += ROW_H;
+      }
+      if (maxDays > 0) {
+        // Total footer row: sums of every Qty and ₹ column, per period.
+        if (y + ROW_H > ROW_BOTTOM_LIMIT) {
+          newPage();
+          drawDailyHeader();
+        }
+        const totalCells = [
+          'Total',
+          '-',
+          dailyTotalRate(p1Days),
+          ...dailyTotalCells(p1Days),
+          '-',
+          dailyTotalRate(p2Days),
+          ...dailyTotalCells(p2Days),
+        ];
+        totalCells.forEach((v, i) => {
+          cell(COL_X[i], y, COLS[i], ROW_H, C.totalBg);
+          cellText(v, COL_X[i], y, COLS[i], ROW_H, { size: residentialOnly ? 7 : 6.5, bold: true, noEllipsis: true, align: i === 0 || i === 1 || i === 1 + dailyPerPeriod ? 'left' : 'center' });
         });
         y += ROW_H;
       }

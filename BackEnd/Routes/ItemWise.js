@@ -287,7 +287,36 @@ function buildDaySequence(fdate, tdate) {
   return days;
 }
 
-// Helper function to get daily dispatch metrics for a date range
+// Purchase rate for a period, mirroring getItemMetrics: average purchase
+// rate (amountkg) within the range, falling back to the latest rate on/before
+// the period end, then the latest rate overall.
+async function getRateForRange(item, fdate, tdate) {
+  const [pRows] = await db.promise().query(`
+    SELECT COALESCE(AVG(amountkg), 0) AS avgRate
+    FROM purchase
+    WHERE item = ? AND date BETWEEN ? AND ?
+  `, [item, fdate, tdate]);
+  let rate = Number(pRows[0]?.avgRate || 0);
+  if (rate === 0) {
+    const [rateRows] = await db.promise().query(`
+      SELECT amountkg FROM purchase WHERE item = ? AND date <= ? ORDER BY date DESC, id DESC LIMIT 1
+    `, [item, tdate]);
+    if (rateRows.length > 0) {
+      rate = Number(rateRows[0].amountkg || 0);
+    } else {
+      const [latestRate] = await db.promise().query(`
+        SELECT amountkg FROM purchase WHERE item = ? ORDER BY date DESC, id DESC LIMIT 1
+      `, [item]);
+      rate = Number(latestRate[0]?.amountkg || 0);
+    }
+  }
+  return rate;
+}
+
+// Helper function to get daily dispatch metrics for a date range.
+// Each day carries quantities AND amounts (quantity x period rate, the same
+// pricing as getItemMetrics) under both legacy (*_quantity/*_amount) and
+// short (rmkec/schools/total + *Amount) field names.
 async function getDailyMetricsForRange(item, fdate, tdate) {
   const [rows] = await db.promise().query(`
     SELECT
@@ -301,6 +330,8 @@ async function getDailyMetricsForRange(item, fdate, tdate) {
     GROUP BY DATE_FORMAT(date, '%Y-%m-%d')
     ORDER BY day ASC
   `, [item, fdate, tdate]);
+
+  const rate = await getRateForRange(item, fdate, tdate);
 
   const byDay = new Map();
   for (const r of rows) {
@@ -320,25 +351,75 @@ async function getDailyMetricsForRange(item, fdate, tdate) {
       RMKSCHOOL_quantity: 0
     };
     const issued = m.RMK_quantity + m.RMD_quantity + m.RMKCET_quantity + m.RMKSCHOOL_quantity;
-    return {
+    const day = {
       dayIndex: idx + 1,
       date: dateStr,
+      rate,
+      // Price per kg/unit that day: totalAmount/total (= period rate here),
+      // or 0 when nothing was issued that day (UI shows '-').
+      unitRate: issued > 0 ? issued * rate / issued : 0,
       RMK_quantity: m.RMK_quantity,
+      RMK_amount: m.RMK_quantity * rate,
       RMD_quantity: m.RMD_quantity,
+      RMD_amount: m.RMD_quantity * rate,
       RMKCET_quantity: m.RMKCET_quantity,
+      RMKCET_amount: m.RMKCET_quantity * rate,
       RMKSCHOOL_quantity: m.RMKSCHOOL_quantity,
-      Issued_quantity: issued
+      RMKSCHOOL_amount: m.RMKSCHOOL_quantity * rate,
+      Issued_quantity: issued,
+      Issued_amount: issued * rate,
     };
+    // Short field names used by the Day-Wise UI/PDF (Qty and ₹ columns).
+    day.rmkec = day.RMK_quantity;
+    day.rmkecAmount = day.RMK_amount;
+    day.rmdec = day.RMD_quantity;
+    day.rmdecAmount = day.RMD_amount;
+    day.rmkcet = day.RMKCET_quantity;
+    day.rmkcetAmount = day.RMKCET_amount;
+    day.schools = day.RMKSCHOOL_quantity;
+    day.schoolsAmount = day.RMKSCHOOL_amount;
+    day.total = day.Issued_quantity;
+    day.totalAmount = day.Issued_amount;
+    return day;
   });
 }
 
-// Helper function to build day-wise comparison for Period 1 and Period 2
+function sumDailyTotals(days) {
+  const sum = (key) => days.reduce((acc, d) => acc + Number(d[key] || 0), 0);
+  const totals = {
+    // Short names (Day-Wise UI/PDF)
+    rmkec: sum('rmkec'), rmkecAmount: sum('rmkecAmount'),
+    rmdec: sum('rmdec'), rmdecAmount: sum('rmdecAmount'),
+    rmkcet: sum('rmkcet'), rmkcetAmount: sum('rmkcetAmount'),
+    schools: sum('schools'), schoolsAmount: sum('schoolsAmount'),
+    total: sum('total'), totalAmount: sum('totalAmount'),
+    // Legacy names (same values, for summary-style consumers)
+    RMK_quantity: sum('RMK_quantity'), RMK_amount: sum('RMK_amount'),
+    RMD_quantity: sum('RMD_quantity'), RMD_amount: sum('RMD_amount'),
+    RMKCET_quantity: sum('RMKCET_quantity'), RMKCET_amount: sum('RMKCET_amount'),
+    RMKSCHOOL_quantity: sum('RMKSCHOOL_quantity'), RMKSCHOOL_amount: sum('RMKSCHOOL_amount'),
+    Issued_quantity: sum('Issued_quantity'), Issued_amount: sum('Issued_amount'),
+  };
+  // Rate is a per-day value only; the total row shows '-' (not summed/averaged).
+  totals.unitRate = '-';
+  return totals;
+}
+
+// Helper function to build day-wise comparison for Period 1 and Period 2,
+// including precomputed per-period totals (Qty + ₹ for every college).
 async function buildDailyComparison(itemName, fdate1, tdate1, fdate2, tdate2) {
   const [period1, period2] = await Promise.all([
     getDailyMetricsForRange(itemName, fdate1, tdate1),
     getDailyMetricsForRange(itemName, fdate2, tdate2)
   ]);
-  return { period1, period2 };
+  return {
+    period1,
+    period2,
+    totals: {
+      period1: sumDailyTotals(period1),
+      period2: sumDailyTotals(period2),
+    },
+  };
 }
 
 // Helper function to calculate item stats for an exact date range with accurate opening & closing stock
