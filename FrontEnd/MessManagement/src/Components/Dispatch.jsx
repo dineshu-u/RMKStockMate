@@ -467,6 +467,7 @@ function Dispatch() {
                 <Autocomplete
                   size="small"
                   fullWidth
+                  autoHighlight
                   options={items}
                   value={items.find((i) => i.item === row.item) || null}
                   onChange={(_e, newVal) => handleInputChange(row.id, 'item', newVal ? newVal.item : '')}
