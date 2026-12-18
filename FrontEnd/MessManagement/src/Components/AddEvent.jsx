@@ -27,12 +27,12 @@ import {
   normalizeInstitutions,
   normalizeEventItems,
   eventItemIdSet,
-  filterEventItems,
   normalizeItemName,
   validateEventItemDraft,
   validateEventForm,
   buildEventPayload,
 } from '../utils/eventForm';
+import { searchItems } from '../utils/itemSearch';
 
 const API_URL = import.meta.env.VITE_RMK_MESS_URL;
 
@@ -487,7 +487,7 @@ const AddEvent = () => {
   // is already loaded and the app already filters lists client-side).
   const itemFilterFn = useCallback(
     (options, query) => {
-      const { matches } = filterEventItems(eventItems, query, 50);
+      const matches = searchItems(eventItems, query).slice(0, 50);
       const rank = new Map(matches.map((m, index) => [m.id, index]));
       return options
         .filter((option) => rank.has(Number(option.value)))

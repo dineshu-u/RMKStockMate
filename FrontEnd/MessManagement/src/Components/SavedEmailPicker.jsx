@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
 import { toast } from 'react-toastify';
+import { createFuzzyFilter } from '../utils/itemSearch';
 
 // Searchable saved-recipient picker used by every report's email modal
 // (Item-wise, Monthly, Category, Comparison, Attendance, ...).
@@ -193,13 +194,16 @@ function SavedEmailPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const matchingSavedEmails = emailQuery
-    ? savedEmails.filter(
-        (entry) =>
-          entry.email.toLowerCase().includes(emailQuery) ||
-          (entry.label || '').toLowerCase().includes(emailQuery)
-      )
-    : savedEmails;
+  // Fuzzy matching (typo-tolerant) over label + email via the shared helper.
+  const savedEmailFilter = useMemo(
+    () =>
+      createFuzzyFilter(savedEmails, [
+        { name: 'label', weight: 0.7 },
+        { name: 'email', weight: 0.3 },
+      ]),
+    [savedEmails]
+  );
+  const matchingSavedEmails = emailQuery ? savedEmailFilter(emailQuery) : savedEmails;
   const isSavedEmail = savedEmails.some(
     (entry) => entry.email.toLowerCase() === emailQuery
   );

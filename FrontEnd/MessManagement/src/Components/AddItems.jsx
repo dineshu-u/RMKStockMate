@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
+import { searchItems } from '../utils/itemSearch';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -150,9 +151,7 @@ const AddItems = () => {
     const value = event.target.value;
     setItemName(value);
     if (value) {
-      const filtered = itemsAvail.filter(item =>
-        item.item.toLowerCase().includes(value.toLowerCase())
-      );
+      const filtered = searchItems(itemsAvail, value);
       setFilteredItems(filtered);
     } else {
       setFilteredItems([]);

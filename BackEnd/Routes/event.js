@@ -1,6 +1,7 @@
 const express = require('express');
 const db = require('../db');
 const { validateEventPayload } = require('../utils/eventValidation');
+const { parseExpiryWindow, getExpiringVendors } = require('../utils/vendorExpiry');
 const router = express.Router();
 
 router.post('/addevent', (req, res) => {
@@ -132,6 +133,30 @@ router.get('/vendors', (req, res) => {
     }
     res.status(200).json(results);
   });
+});
+
+// Vendors already expired or expiring within ?days= days (default 3).
+// Expiry is the END date of the free-text `validity` range; results carry
+// computed expiryDate/status ('expired'|'expiring_soon')/daysRemaining and
+// are ordered expired-oldest-first, then soonest-first.
+router.get('/vendors/expiring', async (req, res) => {
+  const days = parseExpiryWindow(req.query.days, 3);
+  if (days === null) {
+    return res.status(400).json({ message: 'days must be a whole number between 0 and 90.' });
+  }
+  try {
+    const [rows] = await db.promise().query('SELECT id, name, address, license_no, validity FROM vendors');
+    const vendors = getExpiringVendors(rows, days);
+    return res.status(200).json({
+      days,
+      expiredCount: vendors.filter((v) => v.status === 'expired').length,
+      expiringSoonCount: vendors.filter((v) => v.status === 'expiring_soon').length,
+      vendors,
+    });
+  } catch (err) {
+    console.error('Error fetching expiring vendors:', err);
+    return res.status(500).json({ message: 'Error fetching expiring vendors' });
+  }
 });
 
 // Update vendor

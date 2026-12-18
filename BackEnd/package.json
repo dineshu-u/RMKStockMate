@@ -1,6 +1,6 @@
 {
   "scripts": {
-    "test": "node --test tests/email.test.js tests/agent.test.js tests/pdfGenerators.test.js tests/emails.test.js",
+    "test": "node --test tests/email.test.js tests/agent.test.js tests/pdfGenerators.test.js tests/emails.test.js tests/vendorExpiry.test.js",
     "test:integration": "node tests/eventItems.integration.js"
   },
   "dependencies": {

@@ -5,6 +5,7 @@ import DashboardLineChart from './DashboardLineChart';
 import DashboardBarGraph2 from './DashboardPieChart';
 import DashboardPieChart from './DashboardPieChart';
 import dayjs from 'dayjs';
+import VendorExpiryModal from './VendorExpiryModal';
 function DashBoard() {
     const [barGraphData, setBarGraphData] = useState([]);
     const [pieChartData, setPieChartData] = useState([]);
@@ -66,6 +67,7 @@ function DashBoard() {
 
     return (
         <div>
+            <VendorExpiryModal />
             <div className="grid-container">
                 <div className='home-grid-db'>
                     <GridItem title="Today's Expense">

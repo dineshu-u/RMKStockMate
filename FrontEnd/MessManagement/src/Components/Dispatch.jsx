@@ -9,6 +9,7 @@ import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { HashLoader } from 'react-spinners';
 import { Autocomplete, TextField } from '@mui/material';
+import { itemFilterOptions } from '../utils/itemSearch';
 import dayjs from 'dayjs';
 const Container = styled.div`
   h1 {
@@ -72,6 +73,25 @@ const ItemTable = styled.table`
     padding: 12px;
     text-align: left;
     transition: background-color 0.3s, color 0.3s;
+    height: auto;
+    min-height: 40px;
+    vertical-align: top;
+  }
+
+  /* Balanced columns: wide Select Item, tighter numeric/action columns. */
+  th:nth-child(1), td:nth-child(1) { width: 56px; }
+  th:nth-child(2), td:nth-child(2) { width: 340px; min-width: 300px; }
+  th:nth-child(3), td:nth-child(3) { width: 105px; }
+  th:nth-child(8), td:nth-child(8) { width: 105px; }
+  th:nth-child(9), td:nth-child(9) { width: 90px; }
+
+  /* Long item names wrap onto a second line instead of truncating. */
+  td.item-cell {
+    min-width: 300px;
+    white-space: normal;
+    word-break: break-word;
+    overflow: visible;
+    height: auto;
   }
 
   th {
@@ -94,7 +114,7 @@ const ItemTable = styled.table`
     color: #000;
   }
 
-  td input {
+  td input:not(.MuiAutocomplete-input) {
     border: 1px solid #ccc;
     border-radius: 4px;
     padding: 8px;
@@ -105,10 +125,24 @@ const ItemTable = styled.table`
     background-color: #fff;
   }
 
-  td input:focus {
+  td input:not(.MuiAutocomplete-input):focus {
     border-color: #164863;
     outline: none;
     box-shadow: 0 0 5px rgba(22, 72, 99, 0.3);
+  }
+
+  /* No nested inner border / fixed height around the Autocomplete text:
+     the control itself is the only border, and it grows with wrapped text. */
+  td .MuiAutocomplete-input,
+  td textarea.MuiAutocomplete-input {
+    border: none;
+    outline: none;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
   }
 
   td input::placeholder {
@@ -130,22 +164,22 @@ const ItemTable = styled.table`
   /* Specific column widths */
   th:nth-child(4),
   td:nth-child(4) {
-    width: 130px;
+    width: 95px;
   }
 
   th:nth-child(5),
   td:nth-child(5) {
-    width: 130px;
+    width: 95px;
   }
 
   th:nth-child(6),
   td:nth-child(6) {
-    width: 130px;
+    width: 95px;
   }
 
   th:nth-child(7),
   td:nth-child(7) {
-    width: 130px;
+    width: 95px;
   }
 `;
 
@@ -463,11 +497,19 @@ function Dispatch() {
           {rows.map((row, index) => (
             <tr key={row.id}>
               <td className='sno'>{row.sno}</td>
-              <td>
+              <td className="item-cell">
                 <Autocomplete
                   size="small"
                   fullWidth
                   autoHighlight
+                  filterOptions={itemFilterOptions}
+                  sx={{
+                    minWidth: 300,
+                    '& .MuiAutocomplete-inputRoot': { height: 'auto', minHeight: 40, alignItems: 'flex-start' },
+                    '& .MuiAutocomplete-input': { whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere', overflow: 'visible', textOverflow: 'clip', height: 'auto', maxHeight: 'none' },
+                    '& .MuiAutocomplete-option': { whiteSpace: 'normal', wordBreak: 'break-word', overflow: 'visible', textOverflow: 'clip', height: 'auto', minHeight: 40 },
+                    '& .MuiAutocomplete-endAdornment': { top: '50%', transform: 'translateY(-50%)' },
+                  }}
                   options={items}
                   value={items.find((i) => i.item === row.item) || null}
                   onChange={(_e, newVal) => handleInputChange(row.id, 'item', newVal ? newVal.item : '')}
@@ -476,6 +518,18 @@ function Dispatch() {
                   renderInput={(params) => (
                     <TextField
                       {...params}
+                      multiline
+                      inputProps={{
+                        ...params.inputProps,
+                        onKeyDown: (event) => {
+                          params.inputProps?.onKeyDown?.(event);
+                          // Multiline textarea: never insert a newline on Enter
+                          // (MUI already preventDefaults when it selects an option).
+                          if (event.key === 'Enter' && !event.defaultPrevented) {
+                            event.preventDefault();
+                          }
+                        },
+                      }}
                       inputRef={(el) => {
                         if (typeof params.inputRef === 'function') {
                           params.inputRef(el);

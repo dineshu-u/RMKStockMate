@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import styled from 'styled-components';
 import Axios from 'axios';
+import { searchItems } from '../utils/itemSearch';
 
 const Container = styled.div`
   h1 {
@@ -104,9 +105,7 @@ function AvailableStock() {
   const handleSearch = (e) => {
     const searchValue = e.target.value;
     setSearchTerm(searchValue);
-    const filteredData = curr.filter(item =>
-      item.itemName.toLowerCase().includes(searchValue.toLowerCase()) || item.category.toLowerCase().includes(searchValue.toLowerCase())
-    );
+    const filteredData = searchItems(curr, searchValue);
     
     setFilteredCurr(filteredData);
   };

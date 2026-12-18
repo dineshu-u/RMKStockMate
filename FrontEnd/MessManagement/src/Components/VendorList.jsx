@@ -6,6 +6,7 @@ import { useReactToPrint } from 'react-to-print';
 import { FaPrint } from 'react-icons/fa';
 import Logo from '../assets/Logo.png';
 import { getLicenseStatus, maskValidityInput, validateValidityRange, parseValidityExpiry } from '../utils/vendorLicense';
+import { createFuzzyFilter } from '../utils/itemSearch';
 
 const PrintButton = styled.button`
   align-self: flex-end;
@@ -262,10 +263,11 @@ const VendorList = () => {
       });
   }, []);
 
-  const filteredVendors = vendors
-    .filter(vendor =>
-      vendor.name.toLowerCase().includes(searchTerm.toLowerCase())
-    )
+  const filteredVendors = createFuzzyFilter(vendors, [
+    { name: 'name', weight: 0.6 },
+    { name: 'address', weight: 0.2 },
+    { name: 'license_no', weight: 0.2 },
+  ])(searchTerm)
     .slice()
     .sort((a, b) => {
       const today = new Date();

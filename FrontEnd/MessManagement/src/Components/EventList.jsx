@@ -4,6 +4,7 @@ import axios from 'axios';
 import styled from 'styled-components';
 import { FaSearch } from 'react-icons/fa';
 import dayjs from 'dayjs';
+import { createFuzzyFilter } from '../utils/itemSearch';
 const Container = styled.div`
   max-width: 800px;
   margin: 20px auto;
@@ -66,9 +67,9 @@ const EventList = () => {
       });
   }, []);
 
-  const filteredEvents = events.filter(event =>
-    event.event_name.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredEvents = createFuzzyFilter(events, [
+    { name: 'event_name', weight: 1 },
+  ])(searchTerm);
 
   return (
     <Container>

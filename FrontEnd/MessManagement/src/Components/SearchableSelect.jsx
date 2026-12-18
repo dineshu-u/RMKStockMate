@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
 import { FaChevronDown, FaPlus, FaTimes } from 'react-icons/fa';
+import { searchItems } from '../utils/itemSearch';
 
 // Lightweight, keyboard-accessible searchable select (combobox) used for the
 // Institution and event Item fields on the Add Event form.
@@ -175,13 +176,12 @@ const CreateRow = styled.li`
   }
 `;
 
+// Shared fuzzy/hierarchical ranking (itemSearch). An empty query preserves
+// the caller's option order (some callers pass pre-ranked options).
 const defaultFilter = (options, query) => {
-  const q = query.trim().toLowerCase();
+  const q = String(query ?? '').trim();
   if (!q) return options;
-  return options.filter(
-    (o) =>
-      o.label.toLowerCase().includes(q) || String(o.meta ?? '').toLowerCase().includes(q)
-  );
+  return searchItems(options, query);
 };
 
 const SearchableSelect = ({

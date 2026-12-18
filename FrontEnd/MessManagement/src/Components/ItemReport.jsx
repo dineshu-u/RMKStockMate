@@ -1,4 +1,4 @@
-import React, { useState, useEffect, forwardRef, useImperativeHandle } from 'react';
+import React, { useState, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
 import Logo from '../assets/Logo.png';
@@ -10,6 +10,7 @@ import { Autocomplete, TextField } from '@mui/material';
 import { useLocation } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { thisMonthVsLastMonth, last7DaysVsPrevious7Days } from '../utils/reportDatePresets';
+import { itemFilterOptions } from '../utils/itemSearch';
 
 const Container = styled.div`
   width: 100%;
@@ -794,7 +795,10 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
   // Items still available to add (not already selected), in catalog order.
   // With autoHighlight on the Autocomplete below, the top filtered option is
   // highlighted, so pressing Enter adds it (MUI's own Enter handling).
-  const availableItemOptions = itemsList.filter((i) => !selectedItems.includes(i.item));
+  const availableItemOptions = useMemo(
+    () => itemsList.filter((i) => !selectedItems.includes(i.item)),
+    [itemsList, selectedItems]
+  );
 
   const p1FromStr = f1 && dayjs(f1).isValid() ? dayjs(f1).format('YYYY-MM-DD') : '';
   const p1ToStr = t1 && dayjs(t1).isValid() ? dayjs(t1).format('YYYY-MM-DD') : '';
@@ -836,6 +840,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                 blurOnSelect
                 clearOnBlur
                 autoHighlight
+                filterOptions={itemFilterOptions}
                 options={availableItemOptions}
                 value={null}
                 inputValue={itemSearchInput}
