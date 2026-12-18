@@ -134,3 +134,7 @@ const PORT = Number(process.env.PORT) || 3002;
 app.listen(PORT,()=>{
   console.log(`You r up on port ${PORT}!!!`);
 })
+
+const path = require('path');
+app.use(express.static(path.join(__dirname, '../FrontEnd/MessManagement/dist')));
+app.get('*', (req, res) => res.sendFile(path.join(__dirname, '../FrontEnd/MessManagement/dist/index.html')));
