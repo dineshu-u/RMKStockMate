@@ -7,6 +7,9 @@ const {
   resolveHostIps,
   buildEndpointAttempts,
   isTransientConnectionError,
+  getLastWorkingEndpoint,
+  clearLastWorkingEndpoint,
+  withIpRetry,
   sendEmail,
 } = require('../utils/email');
 
@@ -55,6 +58,7 @@ test('auth values come from the environment', () => {
 // --- Resilient sending (sendEmail IP retry) ---
 
 function stubTransport(behaviour) {
+  clearLastWorkingEndpoint();
   const calls = [];
   const originalCreate = nodemailer.createTransport;
   const originalResolve4 = dns.promises.resolve4;
@@ -114,15 +118,15 @@ test('sendEmail retries the next resolved IPv4 after a transient timeout', async
     );
     assert.equal(res.messageId, 'ok-2');
     assert.equal(stub.calls.length, 2);
-    // First attempt: first IP; second attempt: next IP, same port/TLS mode.
+    // Phase 1 is port 587: first IP, then the next IP on the same port.
     assert.equal(stub.calls[0].host, '192.0.2.1');
     assert.equal(stub.calls[1].host, '192.0.2.2');
     for (const cfg of stub.calls) {
-      assert.equal(cfg.port, 465);
-      assert.equal(cfg.secure, true);
+      assert.equal(cfg.port, 587);
+      assert.equal(cfg.secure, false);
       assert.equal(cfg.tls.servername, 'smtp.gmail.com');
-      assert.equal(cfg.connectionTimeout, 10000);
-      assert.equal(cfg.greetingTimeout, 10000);
+      assert.equal(cfg.connectionTimeout, 4000);
+      assert.equal(cfg.greetingTimeout, 4000);
       assert.equal(cfg.socketTimeout, 20000);
       assert.equal(cfg.family, 4);
     }
@@ -131,13 +135,13 @@ test('sendEmail retries the next resolved IPv4 after a transient timeout', async
   }
 });
 
-test('buildEndpointAttempts: configured port across IPs first, then alternate port, all unique', () => {
+test('buildEndpointAttempts: Phase 1 port 587 across IPs first, then Phase 2 port 465, all unique', () => {
   const cfg465 = resolveSmtpConfig({ ...base, EMAIL_PORT: '465', EMAIL_SECURE: 'true' });
   assert.deepEqual(buildEndpointAttempts(['192.0.2.1', '192.0.2.2'], cfg465), [
-    { ip: '192.0.2.1', port: 465, secure: true, requireTLS: false },
-    { ip: '192.0.2.2', port: 465, secure: true, requireTLS: false },
     { ip: '192.0.2.1', port: 587, secure: false, requireTLS: true },
     { ip: '192.0.2.2', port: 587, secure: false, requireTLS: true },
+    { ip: '192.0.2.1', port: 465, secure: true, requireTLS: false },
+    { ip: '192.0.2.2', port: 465, secure: true, requireTLS: false },
   ]);
 
   const cfg587 = resolveSmtpConfig({ ...base, EMAIL_PORT: '587', EMAIL_SECURE: 'false' });
@@ -148,7 +152,7 @@ test('buildEndpointAttempts: configured port across IPs first, then alternate po
   );
 });
 
-test('sendEmail falls back to the alternate port after exhausting IPs on the primary', async () => {
+test('sendEmail cycles IPs within Phase 1 (587) before succeeding', async () => {
   const stub = stubTransport((attempt) => {
     if (attempt <= 2) {
       const err = new Error(`connect EHOSTUNREACH attempt ${attempt}`);
@@ -165,7 +169,7 @@ test('sendEmail falls back to the alternate port after exhausting IPs on the pri
     assert.equal(res.messageId, 'ok-alt-port');
     assert.deepEqual(
       stub.calls.map((c) => `${c.host}:${c.port}:${c.secure}`),
-      ['192.0.2.1:465:true', '192.0.2.2:465:true', '192.0.2.1:587:false']
+      ['192.0.2.1:587:false', '192.0.2.2:587:false', '192.0.2.1:587:false']
     );
   } finally {
     stub.restore();
@@ -215,4 +219,93 @@ test('only connection-stage network errors are transient', () => {
   assert.equal(isTransientConnectionError({ code: 'ECONNRESET' }), true);
   assert.equal(isTransientConnectionError({ code: 'EAUTH', command: 'CONN' }), false);
   assert.equal(isTransientConnectionError({ code: 'ESOCKET', command: 'Data' }), false);
+});
+
+test('Phase 1 cycles IPs on port 587 and records the working endpoint', async () => {
+  const stub = stubTransport((attempt, config) => {
+    if (config.host === '192.0.2.1' && config.port === 587) {
+      const err = new Error('connect ETIMEDOUT 192.0.2.1:587');
+      err.code = 'ETIMEDOUT';
+      err.command = 'CONN';
+      throw err;
+    }
+    return { messageId: 'ok-587' };
+  });
+  try {
+    const res = await withSmtpEnv(() =>
+      sendEmail({ to: 'rcpt@example.com', subject: 's', text: 't' })
+    );
+    assert.equal(res.messageId, 'ok-587');
+    assert.deepEqual(
+      stub.calls.map((c) => `${c.host}:${c.port}:${c.secure}`),
+      ['192.0.2.1:587:false', '192.0.2.2:587:false']
+    );
+    assert.deepEqual(getLastWorkingEndpoint(), {
+      ip: '192.0.2.2',
+      port: 587,
+      secure: false,
+    });
+  } finally {
+    stub.restore();
+    clearLastWorkingEndpoint();
+  }
+});
+
+test('withIpRetry switches to port 465 only after the Phase 1 (587) budget expires', async () => {
+  const stub = stubTransport((attempt, config) => {
+    if (config.port === 587) {
+      const err = new Error('connect ETIMEDOUT');
+      err.code = 'ETIMEDOUT';
+      err.command = 'CONN';
+      throw err;
+    }
+    return { messageId: 'ok-465' };
+  });
+  try {
+    const res = await withSmtpEnv(() =>
+      withIpRetry((t) => t.sendMail({ to: 'rcpt@example.com' }), {
+        phaseDurationMs: 1200,
+        retryDelayMs: 10,
+      })
+    );
+    assert.equal(res.messageId, 'ok-465');
+    const ports = stub.calls.map((c) => c.port);
+    const first465 = ports.indexOf(465);
+    assert.ok(first465 > 0, 'expected several 587 attempts before switching to 465');
+    assert.ok(ports.slice(0, first465).every((port) => port === 587));
+    assert.equal(stub.calls[first465].host, '192.0.2.1');
+    assert.ok(stub.calls.every((c) => c.connectionTimeout <= 4000));
+    assert.ok(stub.calls.every((c) => c.greetingTimeout <= 4000));
+    assert.ok(stub.calls.every((c) => c.socketTimeout === 20000));
+  } finally {
+    stub.restore();
+    clearLastWorkingEndpoint();
+  }
+});
+
+test('withIpRetry throws a clear both-ports-timed-out error when every attempt fails', async () => {
+  const stub = stubTransport(() => {
+    const err = new Error('connect ETIMEDOUT');
+    err.code = 'ETIMEDOUT';
+    err.command = 'CONN';
+    throw err;
+  });
+  try {
+    await assert.rejects(
+      withSmtpEnv(() =>
+        withIpRetry((t) => t.sendMail({ to: 'rcpt@example.com' }), {
+          phaseDurationMs: 600,
+          retryDelayMs: 10,
+        })
+      ),
+      (err) => {
+        assert.match(err.message, /both port 587 and port 465 timed out/);
+        assert.equal(err.code, 'ETIMEDOUT');
+        return true;
+      }
+    );
+  } finally {
+    stub.restore();
+    clearLastWorkingEndpoint();
+  }
 });

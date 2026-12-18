@@ -74,8 +74,24 @@ function getTransporter() {
 // user never has to click "Send" a second time.
 // ---------------------------------------------------------------------
 
-const MAX_SEND_ATTEMPTS = 6;
-const RETRY_DELAY_MS = 1000;
+// Two-phase budget: up to ~10s on port 587, then ~10s on port 465.
+const PHASE_DURATION_MS = 10000;
+const ATTEMPT_TIMEOUT_CAP_MS = 4000;
+const MIN_REMAINING_MS = 500;
+const RETRY_DELAY_MS = 500;
+
+// Last endpoint that delivered successfully, remembered in memory so the
+// next send tries it first (Attempt 1) instead of re-hitting a blocked
+// IP/port. Cleared automatically if it later fails.
+let lastWorkingEndpoint = null;
+
+function getLastWorkingEndpoint() {
+  return lastWorkingEndpoint;
+}
+
+function clearLastWorkingEndpoint() {
+  lastWorkingEndpoint = null;
+}
 
 // Only these transient network/socket errors are retried (on the next
 // endpoint). EAUTH and all other errors fail fast without retrying.
@@ -92,9 +108,10 @@ const TRANSIENT_CONNECT_CODES = [
  */
 function buildEndpointAttempts(ips, baseConfig) {
   const primaryPort = baseConfig.port;
-  const alternatePort =
-    primaryPort === 465 ? 587 : primaryPort === 587 ? 465 : null;
-  const ports = alternatePort ? [primaryPort, alternatePort] : [primaryPort];
+  // Phase order is fixed: 587 first, then 465 (see withIpRetry). A custom
+  // configured port keeps its own single-phase list.
+  const ports =
+    primaryPort === 465 || primaryPort === 587 ? [587, 465] : [primaryPort];
 
   const seen = new Set();
   const attempts = [];
@@ -138,70 +155,127 @@ async function resolveHostIps(host) {
   }
 }
 
-async function withIpRetry(action) {
+async function withIpRetry(
+  action,
+  {
+    logSent = false,
+    phaseDurationMs = PHASE_DURATION_MS,
+    attemptTimeoutCapMs = ATTEMPT_TIMEOUT_CAP_MS,
+    retryDelayMs = RETRY_DELAY_MS,
+  } = {}
+) {
   const baseConfig = resolveSmtpConfig();
   const emailHost = baseConfig.host;
   const ips = await resolveHostIps(emailHost);
 
-  const uniqueAttempts = buildEndpointAttempts(ips, baseConfig).slice(0, MAX_SEND_ATTEMPTS);
-  // Only when there is a single candidate endpoint may it be retried
-  // back-to-back (up to 3 tries); otherwise every ip:port is tried once.
-  const attempts =
-    uniqueAttempts.length === 1
-      ? [uniqueAttempts[0], uniqueAttempts[0], uniqueAttempts[0]]
-      : uniqueAttempts;
+  // Phase 1: port 587 (STARTTLS) for up to phaseDurationMs, cycling IPs.
+  // Phase 2: port 465 (implicit TLS) for up to phaseDurationMs, cycling IPs.
+  // A custom configured port (neither 465 nor 587) keeps a single phase.
+  const phases =
+    baseConfig.port === 465 || baseConfig.port === 587
+      ? [
+          { port: 587, secure: false },
+          { port: 465, secure: true },
+        ]
+      : [{ port: baseConfig.port, secure: baseConfig.secure }];
 
-  let lastError;
-  for (let idx = 0; idx < attempts.length; idx++) {
-    const attempt = idx + 1;
-    const endpoint = attempts[idx];
-    const config = {
-      ...baseConfig,
-      host: endpoint.ip,
-      port: endpoint.port,
-      secure: endpoint.secure,
-      requireTLS: endpoint.requireTLS,
-      family: 4,
-      // SNI/cert verification against the real hostname while dialing the IP.
-      tls: { servername: emailHost },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 20000,
-    };
+  const overallStart = Date.now();
+  let lastError = null;
+  let globalAttempt = 0;
 
-    const transporterForAttempt = nodemailer.createTransport(config);
-    try {
-      return await action(transporterForAttempt);
-    } catch (error) {
-      if (error && error.code === 'EAUTH') {
-        // Wrong credentials will never succeed on retry — fail fast.
-        const authError = new Error(
-          `Email authentication failed for "${baseConfig.auth.user || emailHost}". ` +
-            'Please check EMAIL_USER and EMAIL_APP_PASSWORD in BackEnd/.env.'
-        );
-        authError.code = 'EAUTH';
-        authError.cause = error;
-        throw authError;
-      }
+  for (let phaseIndex = 0; phaseIndex < phases.length; phaseIndex++) {
+    const phase = phases[phaseIndex];
+    const phaseEnd = Date.now() + phaseDurationMs;
+    let phaseAttempt = 0;
 
-      lastError = error;
-      if (!isTransientConnectionError(error) || attempt === attempts.length) {
-        throw error;
-      }
-      console.warn(
-        `[email] Attempt ${attempt}/${attempts.length} via ${endpoint.ip}:${endpoint.port} ` +
-          `(secure=${endpoint.secure}) failed (${error.code || error.message}); trying next endpoint...`
-      );
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-    } finally {
+    while (true) {
+      const remainingMs = phaseEnd - Date.now();
+      if (remainingMs < MIN_REMAINING_MS) break;
+
+      phaseAttempt += 1;
+      globalAttempt += 1;
+      const ip = ips[(phaseAttempt - 1) % ips.length];
+      const attemptTimeout = Math.min(attemptTimeoutCapMs, remainingMs);
+      const config = {
+        ...baseConfig,
+        host: ip,
+        port: phase.port,
+        secure: phase.secure,
+        requireTLS: phase.port === 587 || phase.port === 25,
+        family: 4,
+        // SNI/cert verification against the real hostname while dialing the IP.
+        tls: { servername: emailHost },
+        connectionTimeout: attemptTimeout,
+        greetingTimeout: attemptTimeout,
+        socketTimeout: 20000,
+      };
+
+      const transporterForAttempt = nodemailer.createTransport(config);
       try {
-        if (typeof transporterForAttempt.close === 'function') transporterForAttempt.close();
-      } catch (_) {
-        // Closing an idle/failed transport is best-effort.
+        const result = await action(transporterForAttempt);
+        lastWorkingEndpoint = { ip, port: phase.port, secure: phase.secure };
+        if (logSent) {
+          console.log(
+            `[email] Sent via ${ip}:${phase.port} (secure=${phase.secure}) on attempt ${globalAttempt} (${Date.now() - overallStart}ms)`
+          );
+        }
+        return result;
+      } catch (error) {
+        if (
+          lastWorkingEndpoint &&
+          lastWorkingEndpoint.ip === ip &&
+          lastWorkingEndpoint.port === phase.port
+        ) {
+          clearLastWorkingEndpoint();
+        }
+
+        if (error && error.code === 'EAUTH') {
+          // Wrong credentials will never succeed on retry — fail fast.
+          const authError = new Error(
+            `Email authentication failed for "${baseConfig.auth.user || emailHost}". ` +
+              'Please check EMAIL_USER and EMAIL_APP_PASSWORD in BackEnd/.env.'
+          );
+          authError.code = 'EAUTH';
+          authError.cause = error;
+          throw authError;
+        }
+
+        lastError = error;
+        if (!isTransientConnectionError(error)) {
+          throw error;
+        }
+
+        const remainingAfter = phaseEnd - Date.now();
+        const willRetry =
+          remainingAfter >= MIN_REMAINING_MS || phaseIndex < phases.length - 1;
+        if (willRetry) {
+          console.warn(
+            `[email] Port ${phase.port} attempt ${phaseAttempt} via ${ip} failed (${error.code || error.message}); retrying...`
+          );
+        }
+        if (remainingAfter < MIN_REMAINING_MS) break;
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.min(retryDelayMs, remainingAfter))
+        );
+      } finally {
+        try {
+          if (typeof transporterForAttempt.close === 'function') transporterForAttempt.close();
+        } catch (_) {
+          // Closing an idle/failed transport is best-effort.
+        }
       }
     }
   }
-  throw lastError;
+
+  const phasePorts = phases.map((p) => p.port).join(' and port ');
+  const timeoutError = new Error(
+    `Email delivery failed: both port ${phasePorts} timed out after about ${
+      (phases.length * phaseDurationMs) / 1000
+    } seconds${lastError ? ` (last error: ${lastError.code || lastError.message})` : ''}.`
+  );
+  timeoutError.code = lastError?.code;
+  timeoutError.cause = lastError;
+  throw timeoutError;
 }
 
 async function verifyTransporter() {
@@ -218,7 +292,7 @@ async function sendEmail({ to, subject, text, html, attachments }) {
     attachments
   };
 
-  return withIpRetry((t) => t.sendMail(mailOptions));
+  return withIpRetry((t) => t.sendMail(mailOptions), { logSent: true });
 }
 
 function generateReportFilename(reportType, dateRange) {
@@ -232,6 +306,9 @@ module.exports = {
   resolveSmtpConfig,
   resolveHostIps,
   buildEndpointAttempts,
+  getLastWorkingEndpoint,
+  clearLastWorkingEndpoint,
+  withIpRetry,
   isTransientConnectionError,
   verifyTransporter,
   sendEmail,
