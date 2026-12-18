@@ -14,9 +14,20 @@ const renderDrawer = () =>
     </MemoryRouter>
   );
 
+// Unsigned-but-unexpired JWT (header.payload.signature) for the auth gate.
+const makeValidToken = () => {
+  const enc = (obj) => btoa(JSON.stringify(obj)).replace(/=+$/, '');
+  return `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc({
+    id: 1,
+    role: 'Admin',
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })}.test-signature`;
+};
+
 describe('AgentDrawer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.setItem('token', makeValidToken());
   });
 
   afterEach(() => {

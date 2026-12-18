@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import axios from 'axios';
+import { setAuthToken } from '../utils/auth';
 
 const PageWrapper = styled.div`
   background-image: url(${backgroundImage});
@@ -91,7 +92,7 @@ const SignupPage = () => {
       });
 
       if (response.data.token) {
-        localStorage.setItem('token', response.data.token);
+        setAuthToken(response.data.token);
         localStorage.setItem('role', response.data.role);
 
         toast.success(response.data.message);

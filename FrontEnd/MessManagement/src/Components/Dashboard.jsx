@@ -5,6 +5,7 @@ import DashboardLineChart from './DashboardLineChart';
 import DashboardBarGraph2 from './DashboardPieChart';
 import DashboardPieChart from './DashboardPieChart';
 import dayjs from 'dayjs';
+import { authFetchHeaders } from '../utils/auth';
 import VendorExpiryModal from './VendorExpiryModal';
 function DashBoard() {
     const [barGraphData, setBarGraphData] = useState([]);
@@ -17,7 +18,7 @@ function DashBoard() {
     
     useEffect(() => {
        
-        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/graph/category-amount-today`)
+        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/graph/category-amount-today`, { headers: authFetchHeaders() })
             .then(response => {
                 if (!response.ok) {
                     throw new Error('Network response was not ok');
@@ -29,7 +30,7 @@ function DashBoard() {
     }, []);
 
     useEffect(() => {
-        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/graph/category-amount-current-month`)
+        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/graph/category-amount-current-month`, { headers: authFetchHeaders() })
             .then(response => {
                 if (!response.ok) {
                     throw new Error('Network response was not ok');
@@ -41,7 +42,7 @@ function DashBoard() {
     }, []);
 
     useEffect(() => {
-        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/graph/last-7-days`)
+        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/graph/last-7-days`, { headers: authFetchHeaders() })
             .then(response => {
                 if (!response.ok) {
                     throw new Error('Network response was not ok');
@@ -54,7 +55,7 @@ function DashBoard() {
     
 
     useEffect(() => {
-        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/attendance/report/daily?date=${dayjs().format('YYYY-MM-DD')}`)
+        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/attendance/report/daily?date=${dayjs().format('YYYY-MM-DD')}`, { headers: authFetchHeaders() })
             .then(response => {
                 if (!response.ok) {
                     throw new Error('Network response was not ok');

@@ -21,6 +21,7 @@ import VendorList from "./Components/VendorList.jsx";
 import Attendance from "./Components/Attendance.jsx";
 import PrintAttendanceReport from "./Components/PrintAttendanceReport.jsx";
 import AgentDrawer from "./Components/AgentDrawer.jsx";
+import ProtectedRoute from "./Components/ProtectedRoute.jsx";
 function ScrollToTop() {
   const { pathname } = useLocation();
 
@@ -38,8 +39,9 @@ function App() {
         <ScrollToTop />
         <Routes>
           <Route path='/' element={<LoginPage />} />
+          <Route path='/login' element={<LoginPage />} />
           <Route path='/adminsignUp' element={<SignupPage/>} />
-          <Route path="/dashboard/*" element={<Layout />}>
+          <Route path="/dashboard/*" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
             <Route index element={<DashBoard/>} />
             <Route path="dispatch" element={<Dispatch />} />
             <Route path="purchase" element={<Purchase/>} />

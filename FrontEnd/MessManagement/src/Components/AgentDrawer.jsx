@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
+import { isTokenValid } from '../utils/auth';
 import { useLocation, useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -440,7 +441,8 @@ function AgentDrawer() {
     setIsDragging(false);
   };
 
-  if (!location.pathname.startsWith('/dashboard')) {
+  // Authenticated UI only: dashboard pages with a valid (unexpired) token.
+  if (!location.pathname.startsWith('/dashboard') || !isTokenValid()) {
     return null;
   }
 

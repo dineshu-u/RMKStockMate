@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import axios from 'axios';
+import { setAuthToken } from '../utils/auth';
 
 const PageWrapper = styled.div`
   background-image: url(${backgroundImage});
@@ -77,6 +78,15 @@ const ErrorMessage = styled.div`
 function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [authMessage] = useState(() => {
+    try {
+      const message = window.sessionStorage.getItem('authMessage');
+      if (message) window.sessionStorage.removeItem('authMessage');
+      return message;
+    } catch (_) {
+      return null;
+    }
+  });
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -86,7 +96,7 @@ function LoginPage() {
       const response = await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/login`, { username, password });
       console.log(response.data);
       if (response.data.token) {
-        window.sessionStorage.setItem('token', response.data.token);
+        setAuthToken(response.data.token);
         window.sessionStorage.setItem('role', response.data.role);
         window.sessionStorage.setItem('uname', response.data.uname);
         setTimeout(()=>navigate('/dashboard'),1000);
@@ -127,6 +137,7 @@ function LoginPage() {
           </FormGroup>
           <SubmitButton type="submit">Sign in</SubmitButton>
         </form>
+        {authMessage && <ErrorMessage>{authMessage}</ErrorMessage>}
       </LoginForm>
       <ToastContainer />
     </PageWrapper>

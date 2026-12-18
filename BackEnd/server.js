@@ -21,26 +21,40 @@ const attendanceRtr = require('./Routes/Attendance');
 const eventItemsRtr = require('./Routes/eventItems');
 const agentRtr = require('./Routes/Agent');
 const emailsRtr = require('./Routes/Emails');
+const { requireAuth } = require('./middleware/auth');
 const db = require('./db');
 app.use(cors());
 app.use(express.json());
 app.use(bodyParser.urlencoded({ extended: true }));
-app.use('/purchase',purchaseRtr);
-app.use('/stocks',Stocks);
-app.use('/dispatch',Dispatch);
-app.use('/addItems',addItems);
-app.use('/monthly',monthlyItem);
-app.use('/category',categoryItem);
-app.use('/comparison',compareItem);
-app.use('/categorycomparison',categorycomp);
-app.use('/item',Itemwise);
-app.use('/event',Event);
-app.use('/graph',graphItem);
-app.use('/attendance',attendanceRtr);
-app.use('/eventItems',eventItemsRtr);
-app.use('/ai',agentRtr);
-app.use('/emails',emailsRtr);
-const JWT_SECRET = 'rmkecmessmanagement-IT-2022-2026';
+
+// Public health check (no auth needed).
+app.get('/health', (req, res) => res.status(200).json({ status: 'ok' }));
+
+// Every app/API route below requires a valid JWT (see middleware/auth.js).
+app.use('/purchase', requireAuth, purchaseRtr);
+app.use('/stocks', requireAuth, Stocks);
+app.use('/dispatch', requireAuth, Dispatch);
+app.use('/addItems', requireAuth, addItems);
+app.use('/monthly', requireAuth, monthlyItem);
+app.use('/category', requireAuth, categoryItem);
+app.use('/comparison', requireAuth, compareItem);
+app.use('/categorycomparison', requireAuth, categorycomp);
+app.use('/item', requireAuth, Itemwise);
+app.use('/event', requireAuth, Event);
+app.use('/graph', requireAuth, graphItem);
+app.use('/attendance', requireAuth, attendanceRtr);
+app.use('/eventItems', requireAuth, eventItemsRtr);
+app.use('/ai', requireAuth, agentRtr);
+app.use('/emails', requireAuth, emailsRtr);
+// Note: vendor routes live under /event/vendors (protected above).
+
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  console.error(
+    '[auth] FATAL: JWT_SECRET is not set in BackEnd/.env — login tokens cannot be issued or verified. ' +
+      'Generate one (e.g. node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))") and add it to .env.'
+  );
+}
 
 app.post('/login', (req, res) => {
   const { username, password } = req.body;
@@ -60,13 +74,35 @@ app.post('/login', (req, res) => {
         return res.status(401).json({ message: 'Invalid credentials' });
       }
 
+      if (!JWT_SECRET) {
+        console.error('[auth] JWT_SECRET is not set — cannot issue a login token.');
+        return res.status(500).json({ message: 'Authentication is not configured on the server.' });
+      }
+
 
       const token = jwt.sign({ id: user.id, role: user.role,uname:user.uname }, JWT_SECRET, { expiresIn: '1h' });
       return res.json({ token, role: user.role,uname:user.uname });
     });
   });
 });
-app.post('/signup', (req, res) => {
+// Signup is locked down once an Admin exists: creating further accounts
+// then requires a valid admin token. With no Admin yet (fresh install),
+// the first signup is allowed so the system can be bootstrapped.
+const requireAuthIfAdminExists = async (req, res, next) => {
+  try {
+    const [[row]] = await db.promise().query(
+      "SELECT COUNT(*) AS count FROM users WHERE role = 'Admin'"
+    );
+    if (Number(row?.count || 0) > 0) {
+      return requireAuth(req, res, next);
+    }
+    return next();
+  } catch (err) {
+    console.error('Error checking existing admins:', err);
+    return res.status(500).json({ message: 'Database error' });
+  }
+};
+app.post('/signup', requireAuthIfAdminExists, (req, res) => {
   const { username, password, role } = req.body;
 
 

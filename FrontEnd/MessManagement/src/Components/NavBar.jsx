@@ -2,6 +2,7 @@ import React from 'react';
 import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
 import logo from '../assets/RMK.png';
+import { clearAuth } from '../utils/auth';
 
 const Header = styled.header`
   /* In normal flow (sticky, not fixed) so no page needs a large
@@ -89,8 +90,8 @@ function NavBar() {
   const navigate = useNavigate();
 
   const handleLogout = () => {
-
-    navigate('/');
+    clearAuth();
+    navigate('/login', { replace: true });
   };
 
   return (
