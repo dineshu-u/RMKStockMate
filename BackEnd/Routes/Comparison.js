@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../db');
 const { sendEmail, generateReportFilename } = require('../utils/email');
 const { generateMonthlyMatrixComparisonPDF } = require('../utils/pdfGenerators');
+const { getSchoolsByItemPeriods, getSchoolsByItemMonths } = require('../utils/residentialData');
 
 const router = express.Router();
 
@@ -94,7 +95,7 @@ router.get('/report', async (req, res) => {
 
 router.post('/send-report', async (req, res) => {
   try {
-    const { recipientEmail, subject, message, fdate1, tdate1, fdate2, tdate2, fdate, tdate } = req.body;
+    const { recipientEmail, subject, message, fdate1, tdate1, fdate2, tdate2, fdate, tdate, residentialOnly, reportScope } = req.body;
 
     if (!recipientEmail) {
       return res.status(400).json({ message: 'Recipient email is required' });
@@ -104,6 +105,8 @@ router.post('/send-report', async (req, res) => {
     if (!emailRegex.test(recipientEmail)) {
       return res.status(400).json({ message: 'Invalid email format' });
     }
+
+    const isResidential = residentialOnly === true || residentialOnly === 'true' || reportScope === 'residential';
 
     let reportData, months, periodInfo, filename;
 
@@ -129,14 +132,21 @@ router.post('/send-report', async (req, res) => {
         fdate1, tdate1, fdate2, tdate2
       ];
 
-      const [rows] = await db.promise().query(sqlQuery, params);
+      let rows;
+      if (isResidential) {
+        rows = await getSchoolsByItemPeriods(fdate1, tdate1, fdate2, tdate2);
+      } else {
+        [rows] = await db.promise().query(sqlQuery, params);
+      }
       reportData = rows;
       periodInfo = {
         type: 'periods',
         period1: `Period 1 (${fdate1} to ${tdate1})`,
         period2: `Period 2 (${fdate2} to ${tdate2})`
       };
-      filename = generateReportFilename('Monthly Matrix Comparison', `${fdate1}_to_${tdate2}`);
+      filename = isResidential
+        ? generateReportFilename('Residential Monthly Matrix Comparison', `${fdate1}_to_${tdate2}`)
+        : generateReportFilename('Monthly Matrix Comparison', `${fdate1}_to_${tdate2}`);
     } else if (fdate && tdate) {
       // Month-by-month mode (mirrors GET /report months mode)
       const fromStr = fdate;
@@ -172,24 +182,31 @@ router.post('/send-report', async (req, res) => {
         ORDER BY p.category, p.item;
       `;
 
-      const [rows] = await db.promise().query(sqlQuery, [fromStr, toStr]);
+      let rows;
+      if (isResidential) {
+        rows = await getSchoolsByItemMonths(fdate, tdate, months);
+      } else {
+        [rows] = await db.promise().query(sqlQuery, [fromStr, toStr]);
+      }
       reportData = rows;
       periodInfo = {
         type: 'months',
         from: fdate,
         to: tdate
       };
-      filename = generateReportFilename('Monthly Matrix Comparison', `${fdate}_to_${tdate}`);
+      filename = isResidential
+        ? generateReportFilename('Residential Monthly Matrix Comparison', `${fdate}_to_${tdate}`)
+        : generateReportFilename('Monthly Matrix Comparison', `${fdate}_to_${tdate}`);
     } else {
       return res.status(400).json({ message: 'Date range parameters are required' });
     }
 
-    const pdfBuffer = await generateMonthlyMatrixComparisonPDF(reportData, months || [], periodInfo);
+    const pdfBuffer = await generateMonthlyMatrixComparisonPDF(reportData, months || [], periodInfo, isResidential);
 
     await sendEmail({
       to: recipientEmail,
-      subject: subject || 'RMKStockMate - Monthly Matrix Comparison Report',
-      text: message || 'Please find attached the Monthly Matrix Comparison Report.',
+      subject: subject || (isResidential ? 'RMKStockMate - Residential Monthly Matrix Comparison Report' : 'RMKStockMate - Monthly Matrix Comparison Report'),
+      text: message || (isResidential ? 'Please find attached the Residential Monthly Matrix Comparison Report.' : 'Please find attached the Monthly Matrix Comparison Report.'),
       attachments: [{ filename, content: pdfBuffer, contentType: 'application/pdf' }]
     });
 

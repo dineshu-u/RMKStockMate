@@ -88,7 +88,8 @@ ON p_sub.item = d_sub.item;
 
 router.post('/send-report', async (req, res) => {
   try {
-    const { recipientEmail, subject, message, fdate, tdate } = req.body;
+    const { recipientEmail, subject, message, fdate, tdate, residentialOnly, reportScope } = req.body;
+    const isResidential = residentialOnly === true || residentialOnly === 'true' || reportScope === 'residential';
 
     if (!recipientEmail) {
       return res.status(400).json({ message: 'Recipient email is required' });
@@ -169,13 +170,15 @@ router.post('/send-report', async (req, res) => {
     const [rows] = await db.promise().query(sqlQuery, [fdate, prevStart, thisStart, fdate, fdate, tdate, fdate, tdate]);
     const reportData = rows;
 
-    const pdfBuffer = await generateMonthlyLedgerPDF(reportData, fdate, tdate);
-    const filename = generateReportFilename('Monthly Ledger Report', `${fdate}_to_${tdate}`);
+    const pdfBuffer = await generateMonthlyLedgerPDF(reportData, fdate, tdate, isResidential);
+    const filename = isResidential
+        ? generateReportFilename('Residential Monthly Ledger Report', `${fdate}_to_${tdate}`)
+        : generateReportFilename('Monthly Ledger Report', `${fdate}_to_${tdate}`);
 
     await sendEmail({
       to: recipientEmail,
-      subject: subject || 'RMKStockMate - Monthly Ledger Report',
-      text: message || 'Please find attached the Monthly Ledger Report.',
+      subject: subject || (isResidential ? 'RMKStockMate - Residential Monthly Ledger Report' : 'RMKStockMate - Monthly Ledger Report'),
+      text: message || (isResidential ? 'Please find attached the Residential Monthly Ledger Report.' : 'Please find attached the Monthly Ledger Report.'),
       attachments: [{ filename, content: pdfBuffer, contentType: 'application/pdf' }]
     });
 

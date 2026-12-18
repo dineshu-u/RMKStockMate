@@ -86,6 +86,29 @@ const ExportButton = styled.button`
   }
 `;
 
+const ResidentialButton = styled.button`
+  background-color: rgb(109, 40, 217);
+  border: none;
+  color: white;
+  padding: 12px 22px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  transition: background-color 0.3s;
+
+  &:hover:not(:disabled) {
+    background-color: rgb(91, 33, 182);
+  }
+
+  &:disabled {
+    background-color: #9e9e9e;
+    cursor: not-allowed;
+  }
+`;
+
 const SendButton = styled.button`
   background-color: #FF9800;
   border: none;
@@ -284,6 +307,7 @@ const PrintMonthlyReport = () => {
 
   const [isSendModalOpen, setIsSendModalOpen] = useState(false);
   const [recipientEmail, setRecipientEmail] = useState('');
+  const [residentialOnly, setResidentialOnly] = useState(false);
   const [subject, setSubject] = useState('RMKStockMate - Monthly Ledger Report');
   const [message, setMessage] = useState('Please find attached the Monthly Ledger Report.');
   const [isSending, setIsSending] = useState(false);
@@ -312,7 +336,8 @@ const PrintMonthlyReport = () => {
         subject: subject.trim(),
         message: message.trim(),
         fdate: fromDate,
-        tdate: toDate
+        tdate: toDate,
+        residentialOnly
       };
 
       await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/monthly/send-report`, params);
@@ -328,18 +353,32 @@ const PrintMonthlyReport = () => {
     }
   };
 
-  const openSendModal = () => {
+  const openSendModal = (isResidential = false) => {
+    setResidentialOnly(Boolean(isResidential));
+    setSubject(
+      isResidential
+        ? 'RMKStockMate - Residential Monthly Ledger Report'
+        : 'RMKStockMate - Monthly Ledger Report'
+    );
+    setMessage(
+      isResidential
+        ? 'Please find attached the Residential Monthly Ledger Report.'
+        : 'Please find attached the Monthly Ledger Report.'
+    );
     setIsSendModalOpen(true);
   };
 
   const closeSendModal = () => {
+    setResidentialOnly(false);
     setIsSendModalOpen(false);
     setRecipientEmail('');
     setSubject('RMKStockMate - Monthly Ledger Report');
     setMessage('Please find attached the Monthly Ledger Report.');
   };
 
-  const attachmentFileName = `RMKStockMate_Monthly_Ledger_Report_${fromDate || 'period'}_to_${toDate || 'period'}.pdf`;
+  const attachmentFileName = residentialOnly
+    ? `RMKStockMate_residential_monthly_ledger_report_${fromDate || 'period'}_to_${toDate || 'period'}.pdf`
+    : `RMKStockMate_Monthly_Ledger_Report_${fromDate || 'period'}_to_${toDate || 'period'}.pdf`;
 
   const handleExport = () => {
     const ws = XLSX.utils.table_to_sheet(reportRef.current.querySelector('table'));
@@ -357,7 +396,8 @@ const PrintMonthlyReport = () => {
           content={() => reportRef.current}
         />
         <ExportButton onClick={handleExport}>Export to Excel</ExportButton>
-        <SendButton onClick={openSendModal} disabled={isSending}>Send Report</SendButton>
+        <SendButton onClick={() => openSendModal(false)} disabled={isSending}>Send Report</SendButton>
+        <ResidentialButton onClick={() => openSendModal(true)} disabled={isSending}>Residential mail</ResidentialButton>
       </ButtonContainer>
       <ReportContainer>
         <MonthlyReport ref={reportRef} fromDate={fromDate} toDate={toDate} />
@@ -366,7 +406,7 @@ const PrintMonthlyReport = () => {
       {isSendModalOpen && (
         <ModalOverlay onClick={closeSendModal}>
           <Modal onClick={(e) => e.stopPropagation()}>
-            <ModalTitle>Send Monthly Ledger Report</ModalTitle>
+            <ModalTitle>{residentialOnly ? 'Send Residential Monthly Ledger Report' : 'Send Monthly Ledger Report'}</ModalTitle>
             <ModalSubtitle>Enter recipient details to send the report via email</ModalSubtitle>
 
             <SavedEmailPicker

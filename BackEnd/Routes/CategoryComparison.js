@@ -2,6 +2,12 @@ const express = require('express');
 const db = require('../db');
 const { sendEmail, generateReportFilename } = require('../utils/email');
 const { generateCategoryComparisonPDF, generateMonthlyMatrixComparisonPDF } = require('../utils/pdfGenerators');
+const {
+  getSchoolsByItemPeriods,
+  getSchoolsByItemMonths,
+  rollupSchoolsByCategoryPeriods,
+  rollupSchoolsByCategoryMonths,
+} = require('../utils/residentialData');
 
 const router = express.Router();
 
@@ -92,7 +98,7 @@ router.get('/category-report', async (req, res) => {
 
 router.post('/send-report', async (req, res) => {
   try {
-    const { recipientEmail, subject, message, fdate1, tdate1, fdate2, tdate2, fdate, tdate } = req.body;
+    const { recipientEmail, subject, message, fdate1, tdate1, fdate2, tdate2, fdate, tdate, residentialOnly, reportScope } = req.body;
 
     if (!recipientEmail) {
       return res.status(400).json({ message: 'Recipient email is required' });
@@ -102,6 +108,8 @@ router.post('/send-report', async (req, res) => {
     if (!emailRegex.test(recipientEmail)) {
       return res.status(400).json({ message: 'Invalid email format' });
     }
+
+    const isResidential = residentialOnly === true || residentialOnly === 'true' || reportScope === 'residential';
 
     let reportData, period1Label, period2Label, filename;
 
@@ -126,11 +134,20 @@ router.post('/send-report', async (req, res) => {
         fdate1, tdate1, fdate2, tdate2, fdate1, tdate1, fdate2, tdate2
       ];
 
-      const [rows] = await db.promise().query(sqlQuery, params);
+      let rows;
+      if (isResidential) {
+        rows = rollupSchoolsByCategoryPeriods(
+          await getSchoolsByItemPeriods(fdate1, tdate1, fdate2, tdate2)
+        );
+      } else {
+        [rows] = await db.promise().query(sqlQuery, params);
+      }
       reportData = rows;
       period1Label = `Period 1 (${fdate1} to ${tdate1})`;
       period2Label = `Period 2 (${fdate2} to ${tdate2})`;
-      filename = generateReportFilename('Category Comparison', `${fdate1}_to_${tdate2}`);
+      filename = isResidential
+        ? generateReportFilename('Residential Category Comparison', `${fdate1}_to_${tdate2}`)
+        : generateReportFilename('Category Comparison', `${fdate1}_to_${tdate2}`);
     } else if (fdate && tdate) {
       // Month-by-month mode (mirrors GET /category-report months mode)
       const startDate = new Date(fdate);
@@ -165,7 +182,15 @@ router.post('/send-report', async (req, res) => {
       const fromParam = fdate || `${startYear}-01-01`;
       const toParam = tdate || `${startYear}-12-31`;
 
-      const [rows] = await db.promise().query(sqlQuery, [fromParam, toParam]);
+      let rows;
+      if (isResidential) {
+        rows = rollupSchoolsByCategoryMonths(
+          await getSchoolsByItemMonths(fdate, tdate, months),
+          months
+        );
+      } else {
+        [rows] = await db.promise().query(sqlQuery, [fromParam, toParam]);
+      }
       reportData = rows;
 
       // Generate PDF for monthly mode
@@ -173,13 +198,15 @@ router.post('/send-report', async (req, res) => {
         type: 'months',
         from: fdate,
         to: tdate
-      });
+      }, isResidential);
 
       await sendEmail({
         to: recipientEmail,
-        subject: subject || 'RMKStockMate - Category Monthly Comparison Report',
-        text: message || 'Please find attached the Category Monthly Comparison Report.',
-        attachments: [{ filename: generateReportFilename('Category Monthly Comparison', `${fdate}_to_${tdate}`), content: pdfBuffer, contentType: 'application/pdf' }]
+        subject: subject || (isResidential ? 'RMKStockMate - Residential Category Monthly Comparison Report' : 'RMKStockMate - Category Monthly Comparison Report'),
+        text: message || (isResidential ? 'Please find attached the Residential Category Monthly Comparison Report.' : 'Please find attached the Category Monthly Comparison Report.'),
+        attachments: [{ filename: isResidential
+          ? generateReportFilename('Residential Category Monthly Comparison', `${fdate}_to_${tdate}`)
+          : generateReportFilename('Category Monthly Comparison', `${fdate}_to_${tdate}`), content: pdfBuffer, contentType: 'application/pdf' }]
       });
 
       return res.status(200).json({ message: `Report sent successfully to ${recipientEmail}` });
@@ -188,12 +215,12 @@ router.post('/send-report', async (req, res) => {
     }
 
     // Generate PDF for period comparison mode
-    const pdfBuffer = await generateCategoryComparisonPDF(reportData, period1Label, period2Label);
+    const pdfBuffer = await generateCategoryComparisonPDF(reportData, period1Label, period2Label, isResidential);
 
     await sendEmail({
       to: recipientEmail,
-      subject: subject || 'RMKStockMate - Category Comparison Report',
-      text: message || 'Please find attached the Category Comparison Report.',
+      subject: subject || (isResidential ? 'RMKStockMate - Residential Category Comparison Report' : 'RMKStockMate - Category Comparison Report'),
+      text: message || (isResidential ? 'Please find attached the Residential Category Comparison Report.' : 'Please find attached the Category Comparison Report.'),
       attachments: [{ filename, content: pdfBuffer, contentType: 'application/pdf' }]
     });
 

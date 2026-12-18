@@ -93,7 +93,7 @@ const SendButton = styled.button`
 `;
 
 const ResidentialButton = styled.button`
-  background-color: #6d28d9;
+  background-color: rgb(109, 40, 217);
   border: none;
   color: white;
   padding: 12px 22px;
@@ -106,7 +106,7 @@ const ResidentialButton = styled.button`
   transition: background-color 0.3s;
 
   &:hover:not(:disabled) {
-    background-color: #5b21b6;
+    background-color: rgb(91, 33, 182);
   }
 
   &:disabled {

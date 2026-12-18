@@ -1,6 +1,13 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { generateItemComparisonPDF } = require('../utils/pdfGenerators');
+const {
+  generateItemComparisonPDF,
+  generateMonthlyLedgerPDF,
+  generateCategorySummaryPDF,
+  generateCategoryComparisonPDF,
+  generateMonthlyMatrixComparisonPDF,
+  generateAttendancePDF,
+} = require('../utils/pdfGenerators');
 
 const period = (rmk, rmd, rmkcet, school, issued) => ({
   RMK_quantity: rmk,
@@ -63,4 +70,45 @@ test('generateItemComparisonPDF produces valid residential (Schools-only) PDFs f
   // Options-object form is also accepted.
   const viaOptions = await generateItemComparisonPDF([baseItem], ...DATES, { residentialOnly: true });
   assert.equal(viaOptions.slice(0, 5).toString(), '%PDF-');
+});
+
+test('residential variants of the other report generators produce valid PDFs', async () => {
+  const ledger = await generateMonthlyLedgerPDF(
+    [{ item: 'CHICKEN', RMK: 10, RMD: 5, RMKCET: 3, RMKSCHOOL: 7, unitPrice: 120, purchaseQuantity: 20, purchaseAmount: 2400, openingStock: 0, adjustedOpeningStock: 0 }],
+    '2026-11-01',
+    '2026-11-30',
+    true
+  );
+  const categorySummary = await generateCategorySummaryPDF(
+    [{ category: 'MEAT', purchase_amount: 1000, RMK_amount: 100, RMD_amount: 100, RMKCET_amount: 100, RMKSCHOOL_amount: 840, total_amount: 2140 }],
+    '2026-11-01',
+    '2026-11-30',
+    true
+  );
+  const categoryComparison = await generateCategoryComparisonPDF(
+    [{ category_name: 'MEAT', period1_quantity: 40, period1_amount: 4800, period2_quantity: 55, period2_amount: 6600 }],
+    'Period 1 (2026-11-01 to 2026-11-30)',
+    'Period 2 (2026-12-01 to 2026-12-15)',
+    true
+  );
+  const matrixPeriods = await generateMonthlyMatrixComparisonPDF(
+    [{ item_name: 'CHICKEN', item_category: 'MEAT', period1_quantity: 40, period1_amount: 4800, period2_quantity: 55, period2_amount: 6600 }],
+    [],
+    { type: 'periods', period1: 'Period 1 (2026-11-01 to 2026-11-30)', period2: 'Period 2 (2026-12-01 to 2026-12-15)' },
+    true
+  );
+  const matrixMonths = await generateMonthlyMatrixComparisonPDF(
+    [{ category_name: 'MEAT', November_quantity: 40, November_amount: 4800, December_quantity: 55, December_amount: 6600 }],
+    ['November', 'December'],
+    { type: 'months', from: '2026-11-01', to: '2026-12-31' },
+    true
+  );
+  const attendance = await generateAttendancePDF(
+    { date: '2026-12-16', institutions: [{ id: 4, name: 'RMK H/School', categories: [{ id: 1, name: 'Students', headcount: 500 }], total: 500, complete: true }], categoryTotals: [{ id: 1, name: 'Students', total: 500, missingCount: 0 }], grandTotal: 500, complete: true, recordedPairs: 1 },
+    { reportType: 'daily', date: '2026-12-16', residentialOnly: true }
+  );
+  for (const buf of [ledger, categorySummary, categoryComparison, matrixPeriods, matrixMonths, attendance]) {
+    assert.equal(buf.slice(0, 5).toString(), '%PDF-');
+    assert.ok(buf.length > 1000);
+  }
 });

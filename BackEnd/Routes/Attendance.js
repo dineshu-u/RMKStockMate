@@ -545,8 +545,9 @@ router.get('/report/monthly', async (req, res) => {
 // Email the report as a PDF built from the same aggregation as the
 // on-screen/printed reports (PDF attachment only, never Excel).
 router.post('/send-report', async (req, res) => {
-  const { recipientEmail, subject, message, reportType, date, from, to, institutionId, categoryId } = req.body || {};
+  const { recipientEmail, subject, message, reportType, date, from, to, institutionId, categoryId, residentialOnly, reportScope } = req.body || {};
   const type = reportType || 'daily';
+  const isResidential = residentialOnly === true || residentialOnly === 'true' || reportScope === 'residential';
 
   if (!recipientEmail) {
     return res.status(400).json({ message: 'Recipient email is required' });
@@ -583,6 +584,10 @@ router.post('/send-report', async (req, res) => {
       return res.status(503).json({ message: 'Attendance is not configured. Run migrations/001_attendance_schema.sql.' });
     }
     const filtered = filterConfig(config, instFilter, catFilter);
+    // Residential mail: school institutions only (no other campuses).
+    const residentialFiltered = isResidential
+      ? (filtered || []).filter((inst) => /school|pathasala/i.test(inst.name || ''))
+      : filtered;
 
     const instName = isId(instFilter) ? (config.find(i => i.id === instFilter)?.name || `Institution ${instFilter}`) : undefined;
     const catName = isId(catFilter) ? (config.flatMap(i => i.categories).find(c => c.id === catFilter)?.name || `Category ${catFilter}`) : undefined;
@@ -593,12 +598,12 @@ router.post('/send-report', async (req, res) => {
         'SELECT institution_id, category_id, headcount FROM attendance_records WHERE attendance_date = ?',
         [date]
       );
-      reportData = buildDaily(filtered || [], rows, date);
+      reportData = buildDaily(residentialFiltered || [], rows, date);
     } else {
       const records = await fetchRecords(from, to, instFilter, catFilter);
       reportData = type === 'range'
-        ? buildRange(filtered || [], records, from, to)
-        : buildMonthly(filtered || [], records, from, to);
+        ? buildRange(residentialFiltered || [], records, from, to)
+        : buildMonthly(residentialFiltered || [], records, from, to);
     }
 
     const info = {
@@ -607,17 +612,20 @@ router.post('/send-report', async (req, res) => {
       from,
       to,
       institutionName: instName,
-      categoryName: catName
+      categoryName: catName,
+      residentialOnly: isResidential
     };
     const pdfBuffer = await generateAttendancePDF(reportData, info);
 
     const rangeStr = type === 'daily' ? date : `${from}_to_${to}`;
-    const filename = generateReportFilename('Attendance Report', rangeStr);
+    const filename = isResidential
+      ? generateReportFilename('Residential Attendance Report', rangeStr)
+      : generateReportFilename('Attendance Report', rangeStr);
 
     await sendEmail({
       to: recipientEmail,
-      subject: subject || 'RMKStockMate - Attendance Report',
-      text: message || 'Please find attached the Attendance Report.',
+      subject: subject || (isResidential ? 'RMKStockMate - Residential Attendance Report' : 'RMKStockMate - Attendance Report'),
+      text: message || (isResidential ? 'Please find attached the Residential Attendance Report.' : 'Please find attached the Attendance Report.'),
       attachments: [{ filename, content: pdfBuffer, contentType: 'application/pdf' }]
     });
 

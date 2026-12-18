@@ -178,7 +178,9 @@ function SavedEmailPicker({
 
   const fetchSavedEmails = async () => {
     try {
-      const url = `${import.meta.env.VITE_RMK_MESS_URL}/emails${isResidential ? '?category=residential' : ''}`;
+      // Same shared saved-emails table for normal and Residential mail:
+      // always show every saved email equally (no category prioritisation).
+      const url = `${import.meta.env.VITE_RMK_MESS_URL}/emails`;
       const res = await axios.get(url);
       const list = Array.isArray(res.data) ? res.data : res.data?.emails || res.data?.data || [];
       setSavedEmails(Array.isArray(list) ? list : []);

@@ -97,9 +97,9 @@ describe('PrintItemReport saved email picker', () => {
     await user.click(screen.getByRole('button', { name: 'Residential mail' }));
     const toInput = await screen.findByLabelText(/To \(Recipient Email\)/);
 
-    // Residential fetch happened with the residential category filter.
+    // Saved emails come from the shared /emails list (no category priority).
     expect(
-      axios.get.mock.calls.some(([url]) => String(url).includes('/emails?category=residential'))
+      axios.get.mock.calls.some(([url]) => String(url).includes('/emails'))
     ).toBe(true);
 
     await user.type(toInput, 'rmk');

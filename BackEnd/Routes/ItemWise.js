@@ -732,5 +732,6 @@ module.exports = router;
 module.exports.getItemMetrics = getItemMetrics;
 module.exports.buildMonthlyComparison = buildMonthlyComparison;
 module.exports.buildDailyComparison = buildDailyComparison;
+module.exports.getRateForRange = getRateForRange;
 // PDF generation + email sending now live in utils/pdfGenerators.js and
 // utils/email.js (same as every other report), imported at the top.

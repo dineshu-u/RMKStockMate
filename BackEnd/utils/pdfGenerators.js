@@ -137,7 +137,50 @@ function drawTable(doc, headers, rows, options = {}) {
   return doc;
 }
 
-async function generateCategoryComparisonPDF(reportData, period1Label, period2Label) {
+async function generateCategoryComparisonPDF(reportData, period1Label, period2Label, residentialOnly = false) {
+  if (residentialOnly) {
+    // Residential (Schools only): per-category Schools qty/amount by period.
+    const doc = createDoc(true);
+    drawHeader(doc, 'CATEGORY COMPARISON REPORT', 'Residential (Schools) Report — Schools Qty & Amount only', {
+      period1: period1Label,
+      period2: period2Label,
+    });
+    const rows = reportData.map((r) => ({
+      values: [
+        r.category_name || '',
+        fmt(r.period1_quantity),
+        fmt(r.period1_amount),
+        fmt(r.period2_quantity),
+        fmt(r.period2_amount),
+        fmt(Number(r.period2_quantity || 0) - Number(r.period1_quantity || 0)),
+        fmt(Number(r.period2_amount || 0) - Number(r.period1_amount || 0)),
+      ],
+      align: (idx) => idx === 0 ? 'left' : 'center',
+    }));
+    const sum = (key) => reportData.reduce((a, r) => a + Number(r[key] || 0), 0);
+    rows.push({
+      values: [
+        'Total',
+        fmt(sum('period1_quantity')),
+        fmt(sum('period1_amount')),
+        fmt(sum('period2_quantity')),
+        fmt(sum('period2_amount')),
+        fmt(sum('period2_quantity') - sum('period1_quantity')),
+        fmt(sum('period2_amount') - sum('period1_amount')),
+      ],
+      bold: true,
+      isTotal: true,
+      align: (idx) => idx === 0 ? 'left' : 'center',
+    });
+    drawTable(
+      doc,
+      ['Category', 'Schools Qty (P1)', 'Schools Amount (P1)', 'Schools Qty (P2)', 'Schools Amount (P2)', 'Difference Qty', 'Difference Amount'],
+      rows,
+      { colWidths: [170, 100, 110, 100, 110, 85, 85], rowHeight: 30, fontSize: 10, headerFontSize: 10 }
+    );
+    return await docToBuffer(doc);
+  }
+
   const doc = createDoc(true);
 
   // Diagnostic page counter (doc.bufferedPageCount() is not a function in this PDFKit version)
@@ -345,7 +388,109 @@ async function generateCategoryComparisonPDF(reportData, period1Label, period2La
   return buffer;
 }
 
-async function generateMonthlyMatrixComparisonPDF(reportData, months, periodInfo) {
+async function generateMonthlyMatrixComparisonPDF(reportData, months, periodInfo, residentialOnly = false) {
+  if (residentialOnly) {
+    // Residential (Schools only): same rows/months as the full report, but
+    // the underlying data is Schools dispatch quantity x item rate and the
+    // columns are labelled as Schools Qty/Amount (see utils/residentialData).
+    const doc = createDoc(true);
+    const isPeriods = periodInfo.type === 'periods';
+    const isItemRows = reportData.length > 0 && Object.prototype.hasOwnProperty.call(reportData[0], 'item_name');
+    const labelOf = (r) => (isItemRows ? r.item_name || '' : r.category_name || '');
+
+    if (isPeriods) {
+      drawHeader(doc, 'MONTHLY MATRIX COMPARISON REPORT', 'Residential (Schools) Report — Schools Qty & Amount only', {
+        period1: periodInfo.period1,
+        period2: periodInfo.period2,
+      });
+      const headers = isItemRows
+        ? ['Item', 'Category', 'Schools Qty (P1)', 'Schools Amount (P1)', 'Schools Qty (P2)', 'Schools Amount (P2)', 'Difference Qty', 'Difference Amount']
+        : ['Category', 'Schools Qty (P1)', 'Schools Amount (P1)', 'Schools Qty (P2)', 'Schools Amount (P2)', 'Difference Qty', 'Difference Amount'];
+      const colWidths = isItemRows ? [150, 110, 95, 105, 95, 105, 50, 50] : [190, 110, 115, 110, 115, 60, 60];
+      const rows = reportData.map((r) => {
+        const base = isItemRows ? [labelOf(r), r.item_category || ''] : [labelOf(r)];
+        return {
+          values: [
+            ...base,
+            fmt(r.period1_quantity),
+            fmt(r.period1_amount),
+            fmt(r.period2_quantity),
+            fmt(r.period2_amount),
+            fmt(Number(r.period2_quantity || 0) - Number(r.period1_quantity || 0)),
+            fmt(Number(r.period2_amount || 0) - Number(r.period1_amount || 0)),
+          ],
+          align: (idx) => idx === 0 ? 'left' : 'center',
+        };
+      });
+      const sum = (key) => reportData.reduce((a, r) => a + Number(r[key] || 0), 0);
+      rows.push({
+        values: [
+          ...(isItemRows ? ['Total', ''] : ['Total']),
+          fmt(sum('period1_quantity')),
+          fmt(sum('period1_amount')),
+          fmt(sum('period2_quantity')),
+          fmt(sum('period2_amount')),
+          fmt(sum('period2_quantity') - sum('period1_quantity')),
+          fmt(sum('period2_amount') - sum('period1_amount')),
+        ],
+        bold: true,
+        isTotal: true,
+        align: (idx) => idx === 0 ? 'left' : 'center',
+      });
+      drawTable(doc, headers, rows, { colWidths, rowHeight: 30, fontSize: 10, headerFontSize: 10 });
+    } else {
+      // Months mode: chunk months (4 per table/page) keeping columns readable.
+      const allMonths = months || [];
+      const chunks = [];
+      for (let i = 0; i < allMonths.length || i === 0; i += 4) {
+        chunks.push(allMonths.slice(i, i + 4));
+        if (!allMonths.length) break;
+      }
+      chunks.forEach((chunk, chunkIdx) => {
+        if (chunkIdx > 0) doc.addPage();
+        const chunkNote = chunks.length > 1 ? ` (Months ${chunkIdx * 4 + 1}-${chunkIdx * 4 + chunk.length} of ${allMonths.length})` : '';
+        drawHeader(doc, 'MONTH-WISE MATRIX REPORT', `Residential (Schools) Report — Schools Qty & Amount only${chunkNote}`, {
+          single: `${periodInfo.from} to ${periodInfo.to}`,
+        });
+        const headers = [
+          isItemRows ? 'Item' : 'Category Name',
+          ...(isItemRows ? ['Category'] : []),
+          ...chunk.flatMap((m) => [`${m} Qty`, `${m} Amt`]),
+        ];
+        const colWidths = [
+          isItemRows ? 150 : 190,
+          ...(isItemRows ? [110] : []),
+          ...chunk.flatMap(() => [85, 100]),
+        ];
+        const rows = reportData.map((r) => ({
+          values: [
+            labelOf(r),
+            ...(isItemRows ? [r.item_category || ''] : []),
+            ...chunk.flatMap((m) => [fmt(r[`${m}_quantity`]), fmt(r[`${m}_amount`])]),
+          ],
+          align: (idx) => idx === 0 ? 'left' : 'center',
+        }));
+        rows.push({
+          values: [
+            'Total',
+            ...(isItemRows ? [''] : []),
+            ...chunk.flatMap((m) => [
+              fmt(reportData.reduce((a, r) => a + Number(r[`${m}_quantity`] || 0), 0)),
+              fmt(reportData.reduce((a, r) => a + Number(r[`${m}_amount`] || 0), 0)),
+            ]),
+          ],
+          bold: true,
+          isTotal: true,
+          align: (idx) => idx === 0 ? 'left' : 'center',
+        });
+        drawTable(doc, headers, rows, { colWidths, rowHeight: 30, fontSize: 10, headerFontSize: 10 });
+      });
+    }
+    doc.font('Helvetica-Oblique').fontSize(8).fillColor('#64748b')
+      .text('RMKStockMate Food Management System', 40, 540, { width: 761.89, align: 'center', lineBreak: false });
+    return await docToBuffer(doc);
+  }
+
   const doc = createDoc(true);
 
   let pageCount = 1;
@@ -706,7 +851,32 @@ async function generateMonthlyMatrixComparisonPDF(reportData, months, periodInfo
   return buffer;
 }
 
-async function generateMonthlyLedgerPDF(reportData, fromDate, toDate) {
+async function generateMonthlyLedgerPDF(reportData, fromDate, toDate, residentialOnly = false) {
+  if (residentialOnly) {
+    // Residential (Schools only): Item | Schools Qty | Schools Amount.
+    const doc = createDoc(true);
+    drawHeader(doc, 'MONTHLY LEDGER REPORT', 'Residential (Schools) Report — Schools Qty & Amount only', { single: `${fromDate} to ${toDate}` });
+    const rows = reportData.map((row) => {
+      const qty = Number(row.RMKSCHOOL || 0);
+      return {
+        values: [row.item || '', fmt(qty), fmt(qty * Number(row.unitPrice || 0))],
+        align: (idx) => idx === 0 ? 'left' : 'center',
+      };
+    });
+    rows.push({
+      values: [
+        'Total',
+        fmt(reportData.reduce((a, r) => a + Number(r.RMKSCHOOL || 0), 0)),
+        fmt(reportData.reduce((a, r) => a + Number(r.RMKSCHOOL || 0) * Number(r.unitPrice || 0), 0)),
+      ],
+      bold: true,
+      isTotal: true,
+      align: (idx) => idx === 0 ? 'left' : 'center',
+    });
+    drawTable(doc, ['Item', 'Schools Qty', 'Schools Amount'], rows, { colWidths: [340, 200, 220], rowHeight: 30, fontSize: 10, headerFontSize: 10 });
+    return await docToBuffer(doc);
+  }
+
   // A3 landscape: 19 columns need genuine width; A4 landscape would force ~34pt
   // numeric columns and clip amounts. Item gets a wide column at readable 8pt.
   const doc = createDoc(true, 'A3');
@@ -982,9 +1152,26 @@ async function generateMonthlyLedgerPDF(reportData, fromDate, toDate) {
   return buffer;
 }
 
-async function generateCategorySummaryPDF(reportData, fromDate, toDate) {
+async function generateCategorySummaryPDF(reportData, fromDate, toDate, residentialOnly = false) {
   const doc = createDoc(true);
-  
+
+  if (residentialOnly) {
+    // Residential (Schools only): Category | Schools Amount.
+    drawHeader(doc, 'CATEGORY-WISE SUMMARY REPORT', 'Residential (Schools) Report — Schools Amount only', { single: `${fromDate} to ${toDate}` });
+    const rows = reportData.map((row) => ({
+      values: [row.category, fmt(row.RMKSCHOOL_amount)],
+      align: (idx) => idx === 0 ? 'left' : 'center',
+    }));
+    rows.push({
+      values: ['Total', fmt(reportData.reduce((a, r) => a + Number(r.RMKSCHOOL_amount || 0), 0))],
+      bold: true,
+      isTotal: true,
+      align: (idx) => idx === 0 ? 'left' : 'center',
+    });
+    drawTable(doc, ['Category', 'Schools Amount'], rows, { colWidths: [380, 380], rowHeight: 30, fontSize: 10, headerFontSize: 10 });
+    return await docToBuffer(doc);
+  }
+
   drawHeader(doc, 'CATEGORY-WISE SUMMARY REPORT', null, { single: `${fromDate} to ${toDate}` });
 
   const colWidths = [180, 100, 90, 90, 90, 90, 100];
@@ -1076,6 +1263,7 @@ async function generateAttendancePDF(reportData, info = {}) {
   if (info.institutionName) filterBits.push(`Institution: ${info.institutionName}`);
   if (info.categoryName) filterBits.push(`Category: ${info.categoryName}`);
   if (filterBits.length) subtitle += `  (${filterBits.join(', ')})`;
+  if (info.residentialOnly) subtitle += ' — Residential (Schools only)';
 
   drawHeader(doc, 'ATTENDANCE REPORT', subtitle, {
     single: type === 'daily' ? info.date : `${info.from || ''} to ${info.to || ''}`

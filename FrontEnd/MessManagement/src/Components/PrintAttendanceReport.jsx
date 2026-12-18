@@ -84,6 +84,29 @@ const ExportButton = styled.button`
   }
 `;
 
+const ResidentialButton = styled.button`
+  background-color: rgb(109, 40, 217);
+  border: none;
+  color: white;
+  padding: 12px 22px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  transition: background-color 0.3s;
+
+  &:hover:not(:disabled) {
+    background-color: rgb(91, 33, 182);
+  }
+
+  &:disabled {
+    background-color: #9e9e9e;
+    cursor: not-allowed;
+  }
+`;
+
 const SendButton = styled.button`
   background-color: #ff9800;
   border: none;
@@ -439,6 +462,7 @@ const PrintAttendanceReport = () => {
 
   const [isSendModalOpen, setIsSendModalOpen] = useState(false);
   const [recipientEmail, setRecipientEmail] = useState('');
+  const [residentialOnly, setResidentialOnly] = useState(false);
   const [subject, setSubject] = useState('RMKStockMate - Attendance Report');
   const [message, setMessage] = useState('Please find attached the Attendance Report.');
   const [isSending, setIsSending] = useState(false);
@@ -570,12 +594,22 @@ const PrintAttendanceReport = () => {
 
   // ---------------- Send by email ----------------
 
-  const openSendModal = () => {
+  const openSendModal = (isResidential = false) => {
     if (!reportData) {
       toast.error('Fetch a report first.');
       return;
     }
-    setSubject(`RMKStockMate - Attendance Report (${view})`);
+    setResidentialOnly(Boolean(isResidential));
+    setSubject(
+      isResidential
+        ? `RMKStockMate - Residential Attendance Report (${view})`
+        : `RMKStockMate - Attendance Report (${view})`
+    );
+    setMessage(
+      isResidential
+        ? 'Please find attached the Residential Attendance Report.'
+        : 'Please find attached the Attendance Report.'
+    );
     setIsSendModalOpen(true);
   };
 
@@ -597,7 +631,8 @@ const PrintAttendanceReport = () => {
         subject: subject.trim(),
         message: message.trim(),
         reportType: lastFetch.view,
-        ...lastFetch.params
+        ...lastFetch.params,
+        residentialOnly
       };
 
       await axios.post(`${API_URL}/send-report`, params);
@@ -621,7 +656,9 @@ const PrintAttendanceReport = () => {
       lastFetch?.view === 'daily'
         ? params.date || dayjs().format('YYYY-MM-DD')
         : `${params.from || dayjs().startOf('month').format('YYYY-MM-DD')}_to_${params.to || dayjs().format('YYYY-MM-DD')}`;
-    return `RMKStockMate_attendance_report_${rangeStr}.pdf`;
+    return residentialOnly
+      ? `RMKStockMate_residential_attendance_report_${rangeStr}.pdf`
+      : `RMKStockMate_attendance_report_${rangeStr}.pdf`;
   })();
 
   // ---------------- Renderers ----------------
@@ -845,7 +882,8 @@ const PrintAttendanceReport = () => {
           content={() => contentRef.current}
         />
         <ExportButton onClick={handleExport}>Export to Excel</ExportButton>
-        <SendButton onClick={openSendModal}>Send Report</SendButton>
+        <SendButton onClick={() => openSendModal(false)}>Send Report</SendButton>
+        <ResidentialButton onClick={() => openSendModal(true)}>Residential mail</ResidentialButton>
       </ButtonContainer>
 
       <ControlsBar>
@@ -938,7 +976,7 @@ const PrintAttendanceReport = () => {
       {isSendModalOpen && (
         <ModalOverlay onClick={() => setIsSendModalOpen(false)}>
           <Modal onClick={e => e.stopPropagation()}>
-            <h2 style={{ color: '#164863', margin: '0 0 8px' }}>Send Attendance Report</h2>
+            <h2 style={{ color: '#164863', margin: '0 0 8px' }}>{residentialOnly ? 'Send Residential Attendance Report' : 'Send Attendance Report'}</h2>
             <p style={{ color: '#64748b', margin: '0 0 20px', fontSize: '0.9rem' }}>
               The currently fetched report ({lastFetch?.view}
               {lastFetch?.view === 'daily'

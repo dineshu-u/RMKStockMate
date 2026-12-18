@@ -55,7 +55,8 @@ router.get('/report', async (req, res) => {
 
 router.post('/send-report', async (req, res) => {
   try {
-    const { recipientEmail, subject, message, fdate, tdate } = req.body;
+    const { recipientEmail, subject, message, fdate, tdate, residentialOnly, reportScope } = req.body;
+    const isResidential = residentialOnly === true || residentialOnly === 'true' || reportScope === 'residential';
 
     if (!recipientEmail) {
       return res.status(400).json({ message: 'Recipient email is required' });
@@ -110,13 +111,15 @@ router.post('/send-report', async (req, res) => {
     const [rows] = await db.promise().query(sqlQuery, [fdate, tdate, fdate, tdate]);
     const reportData = rows;
 
-    const pdfBuffer = await generateCategorySummaryPDF(reportData, fdate, tdate);
-    const filename = generateReportFilename('Category Summary Report', `${fdate}_to_${tdate}`);
+    const pdfBuffer = await generateCategorySummaryPDF(reportData, fdate, tdate, isResidential);
+    const filename = isResidential
+      ? generateReportFilename('Residential Category Summary', `${fdate}_to_${tdate}`)
+      : generateReportFilename('Category Summary Report', `${fdate}_to_${tdate}`);
 
     await sendEmail({
       to: recipientEmail,
-      subject: subject || 'RMKStockMate - Category-wise Summary Report',
-      text: message || 'Please find attached the Category-wise Summary Report.',
+      subject: subject || (isResidential ? 'RMKStockMate - Residential Category-wise Summary Report' : 'RMKStockMate - Category-wise Summary Report'),
+      text: message || (isResidential ? 'Please find attached the Residential Category-wise Summary Report.' : 'Please find attached the Category-wise Summary Report.'),
       attachments: [{ filename, content: pdfBuffer, contentType: 'application/pdf' }]
     });
 

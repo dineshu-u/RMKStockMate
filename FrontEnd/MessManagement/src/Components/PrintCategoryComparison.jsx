@@ -80,6 +80,29 @@ const ExportButton = styled.button`
   }
 `;
 
+const ResidentialButton = styled.button`
+  background-color: rgb(109, 40, 217);
+  border: none;
+  color: white;
+  padding: 12px 22px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  transition: background-color 0.3s;
+
+  &:hover:not(:disabled) {
+    background-color: rgb(91, 33, 182);
+  }
+
+  &:disabled {
+    background-color: #9e9e9e;
+    cursor: not-allowed;
+  }
+`;
+
 const SendButton = styled.button`
   background-color: #FF9800;
   border: none;
@@ -278,6 +301,7 @@ const PrintCategoryComparison = () => {
 
   const [isSendModalOpen, setIsSendModalOpen] = useState(false);
   const [recipientEmail, setRecipientEmail] = useState('');
+  const [residentialOnly, setResidentialOnly] = useState(false);
   const [subject, setSubject] = useState('RMKStockMate - Category Comparison Report');
   const [message, setMessage] = useState('Please find attached the Category Comparison Report.');
   const [isSending, setIsSending] = useState(false);
@@ -326,7 +350,8 @@ const PrintCategoryComparison = () => {
         recipientEmail: recipientEmail.trim(),
         subject: subject.trim(),
         message: message.trim(),
-        ...reportData
+        ...reportData,
+        residentialOnly
       };
 
       await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/categorycomparison/send-report`, params);
@@ -342,11 +367,23 @@ const PrintCategoryComparison = () => {
     }
   };
 
-  const openSendModal = () => {
+  const openSendModal = (isResidential = false) => {
+    setResidentialOnly(Boolean(isResidential));
+    setSubject(
+      isResidential
+        ? 'RMKStockMate - Residential Category Comparison Report'
+        : 'RMKStockMate - Category Comparison Report'
+    );
+    setMessage(
+      isResidential
+        ? 'Please find attached the Residential Category Comparison Report.'
+        : 'Please find attached the Category Comparison Report.'
+    );
     setIsSendModalOpen(true);
   };
 
   const closeSendModal = () => {
+    setResidentialOnly(false);
     setIsSendModalOpen(false);
     setRecipientEmail('');
     setSubject('RMKStockMate - Category Comparison Report');
@@ -357,9 +394,13 @@ const PrintCategoryComparison = () => {
     const reportData = getReportData();
     if (!reportData) return 'Category_Comparison_Report.pdf';
     if (reportData.reportType === 'periods') {
-      return `RMKStockMate_Category_Comparison_${reportData.fdate1}_to_${reportData.tdate2}.pdf`;
+      return residentialOnly
+        ? `RMKStockMate_residential_category_comparison_${reportData.fdate1}_to_${reportData.tdate2}.pdf`
+        : `RMKStockMate_Category_Comparison_${reportData.fdate1}_to_${reportData.tdate2}.pdf`;
     }
-    return `RMKStockMate_Category_Comparison_${reportData.fdate}_to_${reportData.tdate}.pdf`;
+    return residentialOnly
+      ? `RMKStockMate_residential_category_monthly_comparison_${reportData.fdate}_to_${reportData.tdate}.pdf`
+      : `RMKStockMate_Category_Comparison_${reportData.fdate}_to_${reportData.tdate}.pdf`;
   })();
 
   const handleExport = () => {
@@ -378,7 +419,8 @@ const PrintCategoryComparison = () => {
           content={() => reportRef.current}
         />
         <ExportButton onClick={handleExport}>Export to Excel</ExportButton>
-        <SendButton onClick={openSendModal} disabled={isSending}>Send Report</SendButton>
+        <SendButton onClick={() => openSendModal(false)} disabled={isSending}>Send Report</SendButton>
+        <ResidentialButton onClick={() => openSendModal(true)} disabled={isSending}>Residential mail</ResidentialButton>
       </ButtonContainer>
       <ReportContainer>
         <CategoryComparison ref={reportRef} fromDate={fromDate} toDate={toDate}/>
@@ -387,7 +429,7 @@ const PrintCategoryComparison = () => {
       {isSendModalOpen && (
         <ModalOverlay onClick={closeSendModal}>
           <Modal onClick={(e) => e.stopPropagation()}>
-            <ModalTitle>Send Category Comparison Report</ModalTitle>
+            <ModalTitle>{residentialOnly ? 'Send Residential Category Comparison Report' : 'Send Category Comparison Report'}</ModalTitle>
             <ModalSubtitle>Enter recipient details to send the report via email</ModalSubtitle>
 
             <SavedEmailPicker
