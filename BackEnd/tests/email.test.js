@@ -5,6 +5,7 @@ const nodemailer = require('nodemailer');
 const {
   resolveSmtpConfig,
   resolveHostIps,
+  buildEndpointAttempts,
   isTransientConnectionError,
   sendEmail,
 } = require('../utils/email');
@@ -125,6 +126,47 @@ test('sendEmail retries the next resolved IPv4 after a transient timeout', async
       assert.equal(cfg.socketTimeout, 20000);
       assert.equal(cfg.family, 4);
     }
+  } finally {
+    stub.restore();
+  }
+});
+
+test('buildEndpointAttempts: configured port across IPs first, then alternate port, all unique', () => {
+  const cfg465 = resolveSmtpConfig({ ...base, EMAIL_PORT: '465', EMAIL_SECURE: 'true' });
+  assert.deepEqual(buildEndpointAttempts(['192.0.2.1', '192.0.2.2'], cfg465), [
+    { ip: '192.0.2.1', port: 465, secure: true, requireTLS: false },
+    { ip: '192.0.2.2', port: 465, secure: true, requireTLS: false },
+    { ip: '192.0.2.1', port: 587, secure: false, requireTLS: true },
+    { ip: '192.0.2.2', port: 587, secure: false, requireTLS: true },
+  ]);
+
+  const cfg587 = resolveSmtpConfig({ ...base, EMAIL_PORT: '587', EMAIL_SECURE: 'false' });
+  const attempts587 = buildEndpointAttempts(['192.0.2.1'], cfg587);
+  assert.deepEqual(
+    attempts587.map((a) => `${a.ip}:${a.port}:${a.secure}`),
+    ['192.0.2.1:587:false', '192.0.2.1:465:true']
+  );
+});
+
+test('sendEmail falls back to the alternate port after exhausting IPs on the primary', async () => {
+  const stub = stubTransport((attempt) => {
+    if (attempt <= 2) {
+      const err = new Error(`connect EHOSTUNREACH attempt ${attempt}`);
+      err.code = 'EHOSTUNREACH';
+      err.command = 'CONN';
+      throw err;
+    }
+    return { messageId: 'ok-alt-port' };
+  });
+  try {
+    const res = await withSmtpEnv(() =>
+      sendEmail({ to: 'rcpt@example.com', subject: 's', text: 't' })
+    );
+    assert.equal(res.messageId, 'ok-alt-port');
+    assert.deepEqual(
+      stub.calls.map((c) => `${c.host}:${c.port}:${c.secure}`),
+      ['192.0.2.1:465:true', '192.0.2.2:465:true', '192.0.2.1:587:false']
+    );
   } finally {
     stub.restore();
   }

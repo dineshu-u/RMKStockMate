@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { DemoContainer } from '@mui/x-date-pickers/internals/demo';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
@@ -121,18 +120,39 @@ const DatePickerContainer = styled.div`
 
 const PeriodBox = styled.div`
   width: 100%;
+  box-sizing: border-box;
   background: #f8fafc;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   padding: 10px 12px;
   margin-bottom: 10px;
-  text-align: left;
+  text-align: center;
 
   h4 {
     margin: 0 0 6px;
     font-size: 16px;
     color: #164863;
     font-weight: bold;
+    text-align: center;
+  }
+`;
+
+/* From/To pickers centered as a wrapping row: equal space on both sides on
+   wide cards, neatly stacked when the card is narrow. */
+const PeriodPickersRow = styled.div`
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  width: 100%;
+  box-sizing: border-box;
+
+  .MuiFormControl-root {
+    flex: 1 1 260px;
+    max-width: 340px;
+    min-width: 0;
+    margin-bottom: 0 !important;
   }
 `;
 
@@ -177,7 +197,7 @@ const SingleDateReportCard = ({ title, route, buttonText = "Fetch Report" }) => 
       <ReportCardTitle>{title}</ReportCardTitle>
       <DatePickerContainer>
         <LocalizationProvider dateAdapter={AdapterDayjs}>
-          <DemoContainer components={['DatePicker']}>
+          <PeriodPickersRow>
             <DatePicker
               label="From Date"
               value={fromDate}
@@ -190,7 +210,7 @@ const SingleDateReportCard = ({ title, route, buttonText = "Fetch Report" }) => 
               onChange={(newValue) => setToDate(newValue)}
               format="YYYY-MM-DD"
             />
-          </DemoContainer>
+          </PeriodPickersRow>
         </LocalizationProvider>
       </DatePickerContainer>
       <FetchButton onClick={handleFetch}>{buttonText}</FetchButton>
@@ -249,7 +269,7 @@ const DualDateComparisonCard = ({ title, route, buttonText = "Compare Periods" }
         <LocalizationProvider dateAdapter={AdapterDayjs}>
           <PeriodBox>
             <h4>Period 1 (Older Period)</h4>
-            <DemoContainer components={['DatePicker']}>
+            <PeriodPickersRow>
               <DatePicker
                 label="Period 1 From"
                 value={fromDate1}
@@ -262,12 +282,12 @@ const DualDateComparisonCard = ({ title, route, buttonText = "Compare Periods" }
                 onChange={(newValue) => setToDate1(newValue)}
                 format="YYYY-MM-DD"
               />
-            </DemoContainer>
+            </PeriodPickersRow>
           </PeriodBox>
 
           <PeriodBox>
             <h4>Period 2 (Newer Period)</h4>
-            <DemoContainer components={['DatePicker']}>
+            <PeriodPickersRow>
               <DatePicker
                 label="Period 2 From"
                 value={fromDate2}
@@ -280,7 +300,7 @@ const DualDateComparisonCard = ({ title, route, buttonText = "Compare Periods" }
                 onChange={(newValue) => setToDate2(newValue)}
                 format="YYYY-MM-DD"
               />
-            </DemoContainer>
+            </PeriodPickersRow>
           </PeriodBox>
         </LocalizationProvider>
       </DatePickerContainer>

@@ -74,13 +74,46 @@ function getTransporter() {
 // user never has to click "Send" a second time.
 // ---------------------------------------------------------------------
 
-const MAX_SEND_ATTEMPTS = 3;
+const MAX_SEND_ATTEMPTS = 6;
 const RETRY_DELAY_MS = 1000;
 
+// Only these transient network/socket errors are retried (on the next
+// endpoint). EAUTH and all other errors fail fast without retrying.
 const TRANSIENT_CONNECT_CODES = [
-  'ETIMEDOUT', 'ESOCKET', 'ECONNRESET', 'ECONNREFUSED',
-  'ECONNECTION', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN', 'ENOTFOUND',
+  'ETIMEDOUT', 'ESOCKET', 'ECONNRESET', 'ECONNREFUSED', 'EHOSTUNREACH',
 ];
+
+/**
+ * Ordered, de-duplicated endpoint attempts for a host:
+ *   1. configured port (465/secure:true or 587/secure:false) across every IP
+ *   2. alternate port (587<->465) across every IP, as fallback
+ * Cycling distinct IPs first means the same ip:port is never retried
+ * back-to-back (unless it is genuinely the only candidate).
+ */
+function buildEndpointAttempts(ips, baseConfig) {
+  const primaryPort = baseConfig.port;
+  const alternatePort =
+    primaryPort === 465 ? 587 : primaryPort === 587 ? 465 : null;
+  const ports = alternatePort ? [primaryPort, alternatePort] : [primaryPort];
+
+  const seen = new Set();
+  const attempts = [];
+  for (const port of ports) {
+    const secure = port === 465 ? true : port === 587 ? false : baseConfig.secure;
+    for (const ip of ips) {
+      const key = `${ip}:${port}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      attempts.push({
+        ip,
+        port,
+        secure,
+        requireTLS: port === 587 || port === 25,
+      });
+    }
+  }
+  return attempts;
+}
 
 /**
  * True only for failures while establishing the SMTP connection
@@ -110,12 +143,24 @@ async function withIpRetry(action) {
   const emailHost = baseConfig.host;
   const ips = await resolveHostIps(emailHost);
 
+  const uniqueAttempts = buildEndpointAttempts(ips, baseConfig).slice(0, MAX_SEND_ATTEMPTS);
+  // Only when there is a single candidate endpoint may it be retried
+  // back-to-back (up to 3 tries); otherwise every ip:port is tried once.
+  const attempts =
+    uniqueAttempts.length === 1
+      ? [uniqueAttempts[0], uniqueAttempts[0], uniqueAttempts[0]]
+      : uniqueAttempts;
+
   let lastError;
-  for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt++) {
-    const ip = ips[(attempt - 1) % ips.length];
+  for (let idx = 0; idx < attempts.length; idx++) {
+    const attempt = idx + 1;
+    const endpoint = attempts[idx];
     const config = {
       ...baseConfig,
-      host: ip,
+      host: endpoint.ip,
+      port: endpoint.port,
+      secure: endpoint.secure,
+      requireTLS: endpoint.requireTLS,
       family: 4,
       // SNI/cert verification against the real hostname while dialing the IP.
       tls: { servername: emailHost },
@@ -140,12 +185,12 @@ async function withIpRetry(action) {
       }
 
       lastError = error;
-      if (!isTransientConnectionError(error) || attempt === MAX_SEND_ATTEMPTS) {
+      if (!isTransientConnectionError(error) || attempt === attempts.length) {
         throw error;
       }
       console.warn(
-        `[email] Attempt ${attempt}/${MAX_SEND_ATTEMPTS} via ${ip}:${config.port} failed ` +
-          `(${error.code || error.message}); retrying next IP in ${RETRY_DELAY_MS / 1000}s...`
+        `[email] Attempt ${attempt}/${attempts.length} via ${endpoint.ip}:${endpoint.port} ` +
+          `(secure=${endpoint.secure}) failed (${error.code || error.message}); trying next endpoint...`
       );
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     } finally {
@@ -186,6 +231,7 @@ module.exports = {
   getTransporter,
   resolveSmtpConfig,
   resolveHostIps,
+  buildEndpointAttempts,
   isTransientConnectionError,
   verifyTransporter,
   sendEmail,
