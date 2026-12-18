@@ -6,6 +6,7 @@ import { useLocation } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import axios from 'axios';
+import SavedEmailPicker from './SavedEmailPicker';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
@@ -397,17 +398,11 @@ const PrintCategoryReport = () => {
             <ModalTitle>Send Category-wise Summary Report</ModalTitle>
             <ModalSubtitle>Enter recipient details to send the Category-wise Summary Report via email</ModalSubtitle>
 
-            <FormGroup>
-              <Label htmlFor="recipientEmail">To (Recipient Email) *</Label>
-              <Input
-                id="recipientEmail"
-                type="email"
-                placeholder="vicechairman@gmail.com"
-                value={recipientEmail}
-                onChange={(e) => setRecipientEmail(e.target.value)}
-                autoFocus
-              />
-            </FormGroup>
+            <SavedEmailPicker
+              value={recipientEmail}
+              onChange={(value) => setRecipientEmail(value)}
+              scopeCategory="general"
+            />
 
             <FormGroup>
               <Label htmlFor="subject">Subject</Label>

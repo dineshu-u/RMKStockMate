@@ -5,6 +5,7 @@ import { useLocation } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import axios from 'axios';
+import SavedEmailPicker from './SavedEmailPicker';
 import dayjs from 'dayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
@@ -945,16 +946,11 @@ const PrintAttendanceReport = () => {
                 : `: ${lastFetch?.params?.from} to ${lastFetch?.params?.to}`})
               will be emailed as a PDF attachment.
             </p>
-            <FormGroup>
-              <label>To (Recipient Email) *</label>
-              <input
-                type="email"
-                placeholder="recipient@example.com"
-                value={recipientEmail}
-                onChange={e => setRecipientEmail(e.target.value)}
-                autoFocus
-              />
-            </FormGroup>
+            <SavedEmailPicker
+              value={recipientEmail}
+              onChange={(value) => setRecipientEmail(value)}
+              scopeCategory="general"
+            />
             <FormGroup>
               <label>Subject</label>
               <input type="text" value={subject} onChange={e => setSubject(e.target.value)} />

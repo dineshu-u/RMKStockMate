@@ -6,6 +6,7 @@ import styled from 'styled-components';
 import { saveAs } from 'file-saver';
 import * as XLSX from 'xlsx';
 import axios from 'axios';
+import SavedEmailPicker from './SavedEmailPicker';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
@@ -368,17 +369,11 @@ const PrintMonthlyReport = () => {
             <ModalTitle>Send Monthly Ledger Report</ModalTitle>
             <ModalSubtitle>Enter recipient details to send the report via email</ModalSubtitle>
 
-            <FormGroup>
-              <Label htmlFor="recipientEmail">To (Recipient Email) *</Label>
-              <Input
-                id="recipientEmail"
-                type="email"
-                placeholder="vicechairman@gmail.com"
-                value={recipientEmail}
-                onChange={(e) => setRecipientEmail(e.target.value)}
-                autoFocus
-              />
-            </FormGroup>
+            <SavedEmailPicker
+              value={recipientEmail}
+              onChange={(value) => setRecipientEmail(value)}
+              scopeCategory="general"
+            />
 
             <FormGroup>
               <Label htmlFor="subject">Subject</Label>

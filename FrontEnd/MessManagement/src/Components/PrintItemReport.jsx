@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import ReactToPrint from 'react-to-print';
 import styled from 'styled-components';
 import { ItemReport } from './ItemReport';
+import SavedEmailPicker from './SavedEmailPicker';
 import { useLocation } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
@@ -320,6 +321,7 @@ const PrintItemReport = () => {
   const [isSending, setIsSending] = useState(false);
   const [confirmingSend, setConfirmingSend] = useState(false);
   const [residentialOnly, setResidentialOnly] = useState(false);
+  // Saved recipient emails (GET /emails) for the To-field autocomplete.
 
   // Get current dates and items from ItemReport via ref
   const getReportData = () => {
@@ -527,17 +529,11 @@ const PrintItemReport = () => {
               </ConfirmBox>
             ) : (
               <>
-                <FormGroup>
-                  <Label htmlFor="recipientEmail">To (Recipient Email) *</Label>
-                  <Input
-                    id="recipientEmail"
-                    type="email"
-                    placeholder="name@example.com"
-                    value={recipientEmail}
-                    onChange={(e) => { setRecipientEmail(e.target.value); setConfirmingSend(false); }}
-                    autoFocus
-                  />
-                </FormGroup>
+                <SavedEmailPicker
+                  value={recipientEmail}
+                  onChange={(value) => { setRecipientEmail(value); setConfirmingSend(false); }}
+                  scopeCategory={residentialOnly ? 'residential' : 'general'}
+                />
 
                 <FormGroup>
                   <Label htmlFor="subject">Subject</Label>
