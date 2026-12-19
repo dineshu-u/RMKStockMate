@@ -2,6 +2,8 @@ const express = require('express');
 const db = require('../db');
 const { validateEventPayload } = require('../utils/eventValidation');
 const { parseExpiryWindow, getExpiringVendors } = require('../utils/vendorExpiry');
+const { generateEventMenuPDF } = require('../utils/pdfGenerators');
+const { sendEmail } = require('../utils/email');
 const router = express.Router();
 
 router.post('/addevent', (req, res) => {
@@ -180,4 +182,91 @@ router.delete('/vendors/:id', (req, res) => {
     res.status(200).json({ message: 'Vendor deleted successfully' });
   });
 });
+// Update event by ID
+router.put('/:id', (req, res) => {
+  const validation = validateEventPayload(req.body);
+  if (!validation.valid) {
+    return res.status(400).json({ message: validation.message });
+  }
+  const { event_name, event_date, meal_details, no_of_people } = req.body || {};
+  const institution = validation.institution;
+  const day = validation.day;
+  const sqlUpdate = `
+    UPDATE events
+    SET event_name = ?, institution = ?, event_date = ?, meal_details = ?, day = ?, no_of_people = ?
+    WHERE id = ?
+  `;
+  db.query(
+    sqlUpdate,
+    [event_name, institution, event_date, JSON.stringify(meal_details), day, no_of_people, req.params.id],
+    (err, result) => {
+      if (err) {
+        console.error('Error updating event:', err);
+        return res.status(500).json({ message: 'Error updating event details' });
+      }
+      if (result.affectedRows === 0) {
+        return res.status(404).json({ message: 'Event not found' });
+      }
+      return res.status(200).json({ message: 'Event updated successfully' });
+    }
+  );
+});
+
+// Delete event by ID
+router.delete('/:id', (req, res) => {
+  db.query('DELETE FROM events WHERE id = ?', [req.params.id], (err, result) => {
+    if (err) {
+      console.error('Error deleting event:', err);
+      return res.status(500).json({ message: 'Error deleting event' });
+    }
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Event not found' });
+    }
+    return res.status(200).json({ message: 'Event deleted successfully' });
+  });
+});
+
+// Send event menu PDF by email
+router.post('/send-report', async (req, res) => {
+  try {
+    const { eventId, recipientEmail, subject, message } = req.body || {};
+    if (!eventId || !recipientEmail) {
+      return res.status(400).json({ message: 'eventId and recipientEmail are required.' });
+    }
+
+    const rows = await new Promise((resolve, reject) => {
+      db.query(
+        "SELECT id, event_name, institution, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, meal_details, day, no_of_people FROM events WHERE id = ?",
+        [eventId],
+        (err, result) => (err ? reject(err) : resolve(result))
+      );
+    });
+
+    if (!rows.length) {
+      return res.status(404).json({ message: 'Event not found.' });
+    }
+
+    const ev = rows[0];
+    const pdfBuffer = await generateEventMenuPDF(ev);
+
+    await sendEmail({
+      to: recipientEmail.trim(),
+      subject: subject || `RMKStockMate - Event Menu: ${ev.event_name} (${ev.event_date})`,
+      text: message || `Please find attached the event menu for ${ev.event_name} on ${ev.event_date}.`,
+      attachments: [
+        {
+          filename: `RMKStockMate_event_${ev.event_name.replace(/[^a-z0-9]+/gi, '_')}_${ev.event_date}.pdf`,
+          content: pdfBuffer,
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+
+    return res.status(200).json({ message: `Event menu sent to ${recipientEmail.trim()}` });
+  } catch (err) {
+    console.error('Error sending event report:', err);
+    return res.status(500).json({ message: 'Failed to send event report.' });
+  }
+});
+
 module.exports = router;

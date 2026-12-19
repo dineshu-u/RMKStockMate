@@ -1792,6 +1792,103 @@ async function generateItemComparisonPDF(reportData, fdate1, tdate1, fdate2, tda
   return docToBuffer(doc);
 }
 
+/**
+ * Generate an Event Menu PDF matching RMKStockMate report branding,
+ * showing only non-empty meals and non-empty Non-Veg / Common / Veg columns.
+ */
+async function generateEventMenuPDF(ev) {
+  const doc = createDoc(false); // A4 portrait
+  const PAGE_W = 595.28;
+  const MARGIN = 40;
+  const usableW = PAGE_W - 2 * MARGIN;
+  const FOOTER_Y = 790;
+  const ROW_H = 22;
+
+  const eventDate = String(ev.event_date || '').slice(0, 10);
+  drawHeader(doc, 'EVENT MENU REPORT', [
+    `Event: ${ev.event_name || '-'}`,
+    `Institution: ${ev.institution || '-'}   |   Date: ${eventDate}${ev.day ? ` (${ev.day})` : ''}   |   People: ${ev.no_of_people || '-'}`,
+  ]);
+  let y = (Number.isFinite(doc.y) ? doc.y : 160) + 10;
+
+  let meals = [];
+  try {
+    meals = typeof ev.meal_details === 'string' ? JSON.parse(ev.meal_details) : ev.meal_details || [];
+  } catch {
+    meals = [];
+  }
+
+  const nonEmptyMeals = (Array.isArray(meals) ? meals : []).filter(
+    (m) => Array.isArray(m?.items) && m.items.length > 0
+  );
+
+  for (const meal of nonEmptyMeals) {
+    const activeCols = [
+      { key: 'non_veg', label: 'Non-Veg', color: '#b91c1c', bg: '#fef2f2' },
+      { key: 'common', label: 'Common', color: '#0f4c6c', bg: '#f0f9ff' },
+      { key: 'veg', label: 'Veg', color: '#15803d', bg: '#f0fdf4' },
+    ]
+      .map((c) => ({
+        ...c,
+        items: meal.items.filter((it) => {
+          const raw = String(it?.diet_type || it?.category || it?.type || 'common').toLowerCase();
+          if (c.key === 'non_veg') return raw.includes('non-veg') || raw.includes('non_veg') || raw.includes('non veg') || raw.includes('nonveg');
+          if (c.key === 'veg') return raw === 'veg' || (raw.includes('veg') && !raw.includes('non'));
+          return !raw.includes('veg');
+        }),
+      }))
+      .filter((c) => c.items.length > 0);
+
+    if (activeCols.length === 0) continue;
+
+    const maxRows = Math.max(...activeCols.map((c) => c.items.length), 1);
+    const neededH = 26 + ROW_H + maxRows * ROW_H + 16;
+    if (y + neededH > FOOTER_Y - 10) {
+      doc.addPage();
+      y = MARGIN;
+    }
+
+    // Meal banner
+    doc.rect(MARGIN, y, usableW, 24).fill('#164863');
+    doc.font('Helvetica-Bold').fontSize(11).fillColor('#ffffff')
+      .text(meal.mealType || 'Meal', MARGIN + 10, y + 6, { width: usableW - 20, lineBreak: false });
+    y += 24;
+
+    const colW = usableW / activeCols.length;
+    // Column headers
+    activeCols.forEach((col, i) => {
+      const cx = MARGIN + i * colW;
+      doc.rect(cx, y, colW, ROW_H).fillAndStroke(col.color, '#cbd5e1');
+      doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#ffffff')
+        .text(col.label, cx + 6, y + 6, { width: colW - 12, align: 'center', lineBreak: false });
+    });
+    y += ROW_H;
+
+    // Rows
+    for (let r = 0; r < maxRows; r++) {
+      activeCols.forEach((col, i) => {
+        const cx = MARGIN + i * colW;
+        const item = col.items[r];
+        doc.rect(cx, y, colW, ROW_H).fillAndStroke(r % 2 === 0 ? '#ffffff' : col.bg, '#cbd5e1');
+        if (item) {
+          doc.font('Helvetica').fontSize(9).fillColor('#1e293b')
+            .text(item.name || '', cx + 8, y + 6, { width: colW - 64, lineBreak: false, ellipsis: true });
+          doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a')
+            .text(String(item.quantity || ''), cx + colW - 56, y + 6, { width: 48, align: 'right', lineBreak: false });
+        }
+      });
+      y += ROW_H;
+    }
+    y += 16;
+  }
+
+  doc.font('Helvetica-Oblique').fontSize(8).fillColor('#64748b')
+    .text('RMKStockMate Food Management System', MARGIN, FOOTER_Y, { width: usableW, align: 'center', lineBreak: false });
+  doc.fillColor('#000000');
+
+  return docToBuffer(doc);
+}
+
 module.exports = {
   generateCategoryComparisonPDF,
   generateMonthlyMatrixComparisonPDF,
@@ -1799,6 +1896,7 @@ module.exports = {
   generateCategorySummaryPDF,
   generateAttendancePDF,
   generateItemComparisonPDF,
+  generateEventMenuPDF,
   drawHeader,
   drawTable,
   createDoc,

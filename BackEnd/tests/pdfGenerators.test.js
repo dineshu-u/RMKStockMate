@@ -112,3 +112,22 @@ test('residential variants of the other report generators produce valid PDFs', a
     assert.ok(buf.length > 1000);
   }
 });
+
+test('generateEventMenuPDF produces a valid PDF with 1-, 2-, 3-column and empty meals', async () => {
+  const { generateEventMenuPDF } = require('../utils/pdfGenerators');
+  const buf = await generateEventMenuPDF({
+    event_name: 'ANNUAL DAY',
+    institution: 'RMKEC',
+    event_date: '2026-12-20',
+    day: 'Sunday',
+    no_of_people: '1200',
+    meal_details: [
+      { mealType: 'Breakfast', items: [{ name: 'Idli', quantity: '1200 nos', type: 'Veg' }] },
+      { mealType: 'Lunch', items: [{ name: 'Chicken Biryani', quantity: '50 kg', type: 'Non-Veg' }, { name: 'Veg Pulao', quantity: '40 kg', type: 'Veg' }] },
+      { mealType: 'Dinner', items: [{ name: 'Mutton Gravy', quantity: '20 kg', type: 'Non-Veg' }, { name: 'Water Bottle', quantity: '1200 nos', type: 'Common' }, { name: 'Paneer Curry', quantity: '25 kg', type: 'Veg' }] },
+      { mealType: 'Snacks', items: [] },
+    ],
+  });
+  assert.ok(Buffer.isBuffer(buf) && buf.length > 500);
+  assert.equal(buf.slice(0, 5).toString('ascii'), '%PDF-');
+});

@@ -55,6 +55,7 @@ function App() {
             <Route path="reports/comparison" element={<PrintComparisonReport />} />
             <Route path="reports/categorycomparison" element={<PrintCategoryComparison/>} />
             <Route path="addevents" element={<AddEvent />} />
+            <Route path="event/edit/:id" element={<AddEvent />} />
             <Route path="eventlist" element={<EventList />} />
             <Route path="eventlist/:eventId" element={<EventDetail/>} /> 
             <Route path="vendors" element={<VendorList/>}/>

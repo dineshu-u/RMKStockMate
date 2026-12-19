@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
@@ -389,11 +390,72 @@ const formatApiError = (error, fallback = 'There was an error submitting the for
 };
 
 const AddEvent = () => {
+  const { id: editEventId } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const isEditMode = Boolean(editEventId);
+
   const [eventName, setEventName] = useState('');
   const [institution, setInstitution] = useState([]); // multi-select: array of institution names
   const [eventDate, setEventDate] = useState(null);
   const [noOfPeople, setNoOfPeople] = useState('');
   const [mealSections, setMealSections] = useState([createMealSection()]);
+
+  useEffect(() => {
+    if (!isEditMode) return;
+    const applyEvent = (ev) => {
+      if (!ev) return;
+      setEventName(ev.event_name || '');
+      setInstitution(
+        Array.isArray(ev.institution)
+          ? ev.institution
+          : String(ev.institution || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+      );
+      setEventDate(ev.event_date ? dayjs(String(ev.event_date).slice(0, 10)) : null);
+      setNoOfPeople(ev.no_of_people ? String(ev.no_of_people) : '');
+      const normalizeItemType = (raw) => {
+        const s = String(raw || '').trim().toLowerCase();
+        if (s.includes('non-veg') || s.includes('non_veg') || s.includes('non veg') || s.includes('nonveg')) {
+          return 'Non-Veg';
+        }
+        if (s === 'veg' || (s.includes('veg') && !s.includes('non'))) {
+          return 'Veg';
+        }
+        return 'Common';
+      };
+
+      const meals = Array.isArray(ev.meal_details) ? ev.meal_details : [];
+      if (meals.length > 0) {
+        setMealSections(
+          meals.map((m, idx) => ({
+            uid: `edit-meal-${idx}`,
+            id: `edit-meal-${idx}`,
+            mealType: m.mealType || 'Breakfast',
+            items: (Array.isArray(m.items) ? m.items : []).map((it, iIdx) => ({
+              uid: `edit-item-${idx}-${iIdx}`,
+              id: `edit-item-${idx}-${iIdx}`,
+              itemId: it.itemId || null,
+              name: it.name || '',
+              quantity: it.quantity || '',
+              type: normalizeItemType(it.type || it.diet_type || it.item_type || it.category),
+            })),
+          }))
+        );
+      }
+    };
+
+    if (location.state?.eventData) {
+      applyEvent(location.state.eventData);
+    } else {
+      axios
+        .get(`${API_URL}/event/eventdetail?eventId=${editEventId}`)
+        .then((res) => applyEvent(res.data))
+        .catch((err) => console.error('Error loading event for edit:', err));
+    }
+  }, [isEditMode, editEventId, location.state]);
 
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -670,10 +732,16 @@ const AddEvent = () => {
       const payload = buildEventPayload(formState);
       setSubmitting(true);
       try {
-        await axios.post(`${API_URL}/event/addevent`, payload);
-        toast.success('Event added successfully.');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        resetForm();
+        if (isEditMode) {
+          await axios.put(`${API_URL}/event/${editEventId}`, payload);
+          toast.success('Event updated successfully.');
+          navigate(`/dashboard/eventlist/${editEventId}`);
+        } else {
+          await axios.post(`${API_URL}/event/addevent`, payload);
+          toast.success('Event added successfully.');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          resetForm();
+        }
       } catch (error) {
         console.error('Error submitting the event:', error);
         // Entered values are preserved so the user can retry without retyping.
