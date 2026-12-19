@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { ToastContainer, toast } from 'react-toastify';
+import 'react-toastify/dist/ReactToastify.css';
 import styled from 'styled-components';
 import { FaSearch, FaEdit, FaTrash, FaTimes } from 'react-icons/fa';
 import { useReactToPrint } from 'react-to-print';
@@ -243,6 +245,12 @@ const SubmitButton = styled(Button)`
 
 const VendorList = () => {
   const [vendors, setVendors] = useState([]);
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [recipientEmail, setRecipientEmail] = useState('');
+  const [emailSubject, setEmailSubject] = useState('');
+  const [emailMessage, setEmailMessage] = useState('');
+  const [confirmingSend, setConfirmingSend] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -379,11 +387,156 @@ const VendorList = () => {
     setCurrentVendor({});
   };
 
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const attachmentFileName = `RMKStockMate_vendor_list_${todayStr}.pdf`;
+  const vendorScopeLabel = searchTerm.trim()
+    ? `Filtered Vendors (${filteredVendors.length} of ${vendors.length})`
+    : `All Vendors (${filteredVendors.length})`;
+
+  const openEmailModal = () => {
+    setEmailSubject(`RMKStockMate - Vendor Details Report (${todayStr})`);
+    setEmailMessage(`Please find attached the Vendor Details Report — ${vendorScopeLabel}.`);
+    setConfirmingSend(false);
+    setEmailModalOpen(true);
+  };
+
+  const closeEmailModal = () => {
+    setEmailModalOpen(false);
+    setConfirmingSend(false);
+    setRecipientEmail('');
+  };
+
+  const handleSendVendorMail = async (e) => {
+    e.preventDefault();
+    const email = recipientEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast.error('Please enter a valid email address, like name@example.com.');
+      return;
+    }
+    if (!confirmingSend) {
+      setConfirmingSend(true);
+      return;
+    }
+    setSendingEmail(true);
+    try {
+      await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/event/vendors/send-report`, {
+        recipientEmail: email,
+        subject: emailSubject.trim(),
+        message: emailMessage.trim(),
+        vendors: filteredVendors,
+        subtitle: vendorScopeLabel,
+      });
+      toast.success(`The report email was sent to ${email}.`);
+      closeEmailModal();
+    } catch {
+      toast.error('Sorry, the email could not be sent. Please check the email address and try again.');
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
   return (
     <>
-    <PrintButton onClick={handlePrint}>
+    <ToastContainer position="top-right" autoClose={3000} />
+    <div className="no-print" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+      <PrintButton onClick={handlePrint} style={{ position: 'static', margin: 0 }}>
         <FaPrint /> Print
       </PrintButton>
+      <button
+        type="button"
+        onClick={openEmailModal}
+        style={{
+          backgroundColor: '#1d4ed8',
+          color: '#ffffff',
+          border: 'none',
+          borderRadius: 8,
+          padding: '10px 18px',
+          fontWeight: 600,
+          fontSize: '0.95rem',
+          cursor: 'pointer',
+        }}
+      >
+        Send Mail
+      </button>
+    </div>
+
+    {emailModalOpen && (
+      <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1400 }}>
+        <form onSubmit={handleSendVendorMail} style={{ background: '#fff', padding: 24, borderRadius: 12, width: 'min(500px, 92vw)', overflow: 'hidden', boxShadow: '0 10px 28px rgba(0,0,0,0.22)' }}>
+          <h3 style={{ margin: '0 0 14px', color: '#164863' }}>Send Vendor List Report</h3>
+          {confirmingSend ? (
+            <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, padding: 14, marginBottom: 16, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+              <h4 style={{ margin: '0 0 8px', color: '#164863' }}>Send this report email?</h4>
+              <p style={{ margin: 0, color: '#334155', lineHeight: 1.6, fontSize: '0.92rem', overflowWrap: 'anywhere', wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' }}>
+                To: <strong>{recipientEmail.trim()}</strong>
+                <br />
+                Report: {attachmentFileName}
+                <br />
+                Scope: {vendorScopeLabel}
+              </p>
+            </div>
+          ) : (
+            <>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontWeight: 600, marginBottom: 4, color: '#164863', fontSize: '0.9rem' }}>
+                  To (Recipient Email) *
+                </label>
+                <input
+                  type="email"
+                  value={recipientEmail}
+                  onChange={(e) => { setRecipientEmail(e.target.value); setConfirmingSend(false); }}
+                  placeholder="name@example.com"
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
+                  autoFocus
+                />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontWeight: 600, marginBottom: 4, color: '#164863', fontSize: '0.9rem' }}>
+                  Subject
+                </label>
+                <input
+                  type="text"
+                  value={emailSubject}
+                  onChange={(e) => setEmailSubject(e.target.value)}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontWeight: 600, marginBottom: 4, color: '#164863', fontSize: '0.9rem' }}>
+                  Message (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={emailMessage}
+                  onChange={(e) => setEmailMessage(e.target.value)}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #cbd5e1', boxSizing: 'border-box', resize: 'vertical' }}
+                />
+              </div>
+              <div style={{ fontSize: '0.82rem', color: '#475569', background: '#f1f5f9', padding: '8px 10px', borderRadius: 6, marginBottom: 14, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                Attachment: <strong>{attachmentFileName}</strong> ({vendorScopeLabel})
+              </div>
+            </>
+          )}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+            <button
+              type="button"
+              onClick={confirmingSend ? () => setConfirmingSend(false) : closeEmailModal}
+              disabled={sendingEmail}
+              style={{ padding: '8px 14px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}
+            >
+              {confirmingSend ? 'Back' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              disabled={sendingEmail}
+              style={{ padding: '8px 16px', borderRadius: 6, border: 'none', background: '#1d4ed8', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
+            >
+              {sendingEmail ? 'Sending...' : confirmingSend ? 'Yes, Send Email' : 'Send Email'}
+            </button>
+          </div>
+        </form>
+      </div>
+    )}
     <Container ref={componentRef}>
     <PrintHeader>
         <div style={{ display: 'flex' }}>

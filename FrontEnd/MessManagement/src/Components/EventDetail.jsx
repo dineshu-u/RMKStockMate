@@ -447,7 +447,7 @@ const EventDetail = () => {
   return (
     <PageWrapper>
       <ToastContainer position="top-right" autoClose={3000} />
-      <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
+      <div className="no-print" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
         <PrintButton onClick={handlePrint} style={{ position: 'static', margin: 0, backgroundColor: '#0f4c6c' }}>
           <FaPrint /> Print
         </PrintButton>

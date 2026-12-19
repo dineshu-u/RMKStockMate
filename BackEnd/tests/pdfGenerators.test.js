@@ -131,3 +131,15 @@ test('generateEventMenuPDF produces a valid PDF with 1-, 2-, 3-column and empty 
   assert.ok(Buffer.isBuffer(buf) && buf.length > 500);
   assert.equal(buf.slice(0, 5).toString('ascii'), '%PDF-');
 });
+
+test('generateVendorListPDF produces valid PDFs for populated and empty lists', async () => {
+  const { generateVendorListPDF } = require('../utils/pdfGenerators');
+  const populated = await generateVendorListPDF([
+    { name: 'Fresh Foods', address: 'Chennai', license_no: 'FSSAI-123', validity: '01-01-2026 to 31-12-2026' },
+  ]);
+  const empty = await generateVendorListPDF([]);
+  for (const buf of [populated, empty]) {
+    assert.ok(Buffer.isBuffer(buf) && buf.length > 500);
+    assert.equal(buf.slice(0, 5).toString('ascii'), '%PDF-');
+  }
+});

@@ -2,7 +2,7 @@ const express = require('express');
 const db = require('../db');
 const { validateEventPayload } = require('../utils/eventValidation');
 const { parseExpiryWindow, getExpiringVendors } = require('../utils/vendorExpiry');
-const { generateEventMenuPDF } = require('../utils/pdfGenerators');
+const { generateEventMenuPDF, generateVendorListPDF } = require('../utils/pdfGenerators');
 const { sendEmail } = require('../utils/email');
 const router = express.Router();
 
@@ -224,6 +224,45 @@ router.delete('/:id', (req, res) => {
     }
     return res.status(200).json({ message: 'Event deleted successfully' });
   });
+});
+
+// Send vendor list PDF by email
+router.post('/vendors/send-report', async (req, res) => {
+  try {
+    const { recipientEmail, subject, message, vendors: filteredVendors, subtitle } = req.body || {};
+    if (!recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(recipientEmail).trim())) {
+      return res.status(400).json({ message: 'Valid recipientEmail is required.' });
+    }
+
+    let list = Array.isArray(filteredVendors) ? filteredVendors : null;
+    if (!list) {
+      list = await new Promise((resolve, reject) => {
+        db.query('SELECT id, name, address, license_no, validity FROM vendors ORDER BY name ASC', (err, rows) =>
+          err ? reject(err) : resolve(rows)
+        );
+      });
+    }
+
+    const pdfBuffer = await generateVendorListPDF(list, subtitle || 'All Vendors');
+    const today = new Date().toISOString().slice(0, 10);
+    await sendEmail({
+      to: String(recipientEmail).trim(),
+      subject: subject || `RMKStockMate - Vendor Details Report (${today})`,
+      text: message || `Please find attached the Vendor Details Report (${list.length} vendors).`,
+      attachments: [
+        {
+          filename: `RMKStockMate_vendor_list_${today}.pdf`,
+          content: pdfBuffer,
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+
+    return res.status(200).json({ message: `Vendor report sent to ${String(recipientEmail).trim()}` });
+  } catch (err) {
+    console.error('Error sending vendor report:', err);
+    return res.status(500).json({ message: 'Failed to send vendor report.' });
+  }
 });
 
 // Send event menu PDF by email

@@ -1889,6 +1889,84 @@ async function generateEventMenuPDF(ev) {
   return docToBuffer(doc);
 }
 
+/**
+ * Generate a Vendor List PDF matching RMKStockMate report branding.
+ * Safely handles empty vendor lists and guards all coordinates as finite numbers.
+ */
+async function generateVendorListPDF(vendors = [], subtitle = 'All Vendors') {
+  const doc = createDoc(true); // A4 landscape
+  const PAGE_W = 841.89;
+  const MARGIN = 40;
+  const usableW = PAGE_W - 2 * MARGIN;
+  const FOOTER_Y = 540;
+  const ROW_H = 22;
+
+  drawHeader(doc, 'VENDOR DETAILS REPORT', [
+    subtitle,
+    `Total Vendors: ${Array.isArray(vendors) ? vendors.length : 0}`,
+  ]);
+  let y = (Number.isFinite(doc.y) ? doc.y : 160) + 10;
+
+  const cols = [
+    { label: 'S.No', width: 50, align: 'center' },
+    { label: 'Vendor Name', width: 190, align: 'left' },
+    { label: 'Address', width: 250, align: 'left' },
+    { label: 'License No', width: 145, align: 'center' },
+    { label: 'Validity', width: usableW - 635, align: 'center' },
+  ];
+
+  const drawTableHeader = () => {
+    let cx = MARGIN;
+    cols.forEach((c) => {
+      doc.rect(cx, y, c.width, ROW_H).fillAndStroke('#164863', '#cbd5e1');
+      doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#ffffff')
+        .text(c.label, cx + 6, y + 6, { width: c.width - 12, align: c.align, lineBreak: false });
+      cx += c.width;
+    });
+    y += ROW_H;
+  };
+
+  drawTableHeader();
+
+  const list = Array.isArray(vendors) ? vendors : [];
+  if (list.length === 0) {
+    doc.rect(MARGIN, y, usableW, ROW_H).fillAndStroke('#ffffff', '#cbd5e1');
+    doc.font('Helvetica').fontSize(9.5).fillColor('#64748b')
+      .text('No vendors found.', MARGIN, y + 6, { width: usableW, align: 'center', lineBreak: false });
+    y += ROW_H;
+  } else {
+    list.forEach((v, idx) => {
+      if (y + ROW_H > FOOTER_Y - 10) {
+        doc.addPage();
+        y = MARGIN;
+        drawTableHeader();
+      }
+      const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+      const values = [
+        String(idx + 1),
+        String(v?.name || '-'),
+        String(v?.address || '-'),
+        String(v?.license_no || '-'),
+        String(v?.validity || '-'),
+      ];
+      let cx = MARGIN;
+      cols.forEach((c, i) => {
+        doc.rect(cx, y, c.width, ROW_H).fillAndStroke(bg, '#cbd5e1');
+        doc.font('Helvetica').fontSize(8.5).fillColor('#1e293b')
+          .text(values[i], cx + 6, y + 6, { width: c.width - 12, align: c.align, lineBreak: false, ellipsis: true });
+        cx += c.width;
+      });
+      y += ROW_H;
+    });
+  }
+
+  doc.font('Helvetica-Oblique').fontSize(8).fillColor('#64748b')
+    .text('RMKStockMate Food Management System', MARGIN, FOOTER_Y, { width: usableW, align: 'center', lineBreak: false });
+  doc.fillColor('#000000');
+
+  return docToBuffer(doc);
+}
+
 module.exports = {
   generateCategoryComparisonPDF,
   generateMonthlyMatrixComparisonPDF,
@@ -1897,6 +1975,7 @@ module.exports = {
   generateAttendancePDF,
   generateItemComparisonPDF,
   generateEventMenuPDF,
+  generateVendorListPDF,
   drawHeader,
   drawTable,
   createDoc,
