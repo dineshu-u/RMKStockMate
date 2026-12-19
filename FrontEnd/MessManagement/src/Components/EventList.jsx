@@ -38,20 +38,57 @@ const SearchInput = styled.input`
   font-size: 1rem;
 `;
 
-const EventItem = styled(Link)`
-  display: flex;
-  justify-content: space-between;
-  padding: 15px;
-  margin-bottom: 10px;
+const EventTable = styled.table`
+  width: 100%;
+  border-collapse: collapse;
   background: #fff;
-  border-radius: 4px;
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-  text-decoration: none;
-  color: #333;
-  &:hover {
-    background: #f1f1f1;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.08);
+
+  th, td {
+    padding: 12px 14px;
+    text-align: left;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  th {
+    background: #164863;
+    color: #fff;
+    font-weight: 600;
+  }
+
+  tr:hover td {
+    background: #f8fafc;
   }
 `;
+
+function countDietCategories(mealDetails) {
+  let meals = mealDetails;
+  if (typeof meals === 'string') {
+    try {
+      meals = JSON.parse(meals);
+    } catch {
+      meals = [];
+    }
+  }
+  const counts = { nonVeg: 0, common: 0, veg: 0 };
+  if (!Array.isArray(meals)) return counts;
+  for (const meal of meals) {
+    const items = Array.isArray(meal?.items) ? meal.items : [];
+    for (const item of items) {
+      const cat = String(item?.category || item?.type || '').toLowerCase();
+      if (cat.includes('non-veg') || cat.includes('non veg') || cat.includes('nonveg')) {
+        counts.nonVeg += 1;
+      } else if (cat.includes('veg')) {
+        counts.veg += 1;
+      } else {
+        counts.common += 1;
+      }
+    }
+  }
+  return counts;
+}
 
 const EventList = () => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -83,12 +120,35 @@ const EventList = () => {
           onChange={(e) => setSearchTerm(e.target.value)}
         />
       </SearchContainer>
-      {filteredEvents.map(event => (
-        <EventItem key={event.id} to={`/dashboard/eventlist/${event.id}`}>
-          <span>{event.event_name}</span>
-          <span>{dayjs(event.event_date).format("DD-MM-YYYY")}</span>
-        </EventItem>
-      ))}
+      <EventTable>
+        <thead>
+          <tr>
+            <th>Event</th>
+            <th>Date</th>
+            <th>Non-Veg</th>
+            <th>Common</th>
+            <th>Veg</th>
+          </tr>
+        </thead>
+        <tbody>
+          {filteredEvents.map((event) => {
+            const counts = countDietCategories(event.meal_details);
+            return (
+              <tr key={event.id}>
+                <td>
+                  <Link to={`/dashboard/eventlist/${event.id}`} style={{ color: '#164863', fontWeight: 600, textDecoration: 'none' }}>
+                    {event.event_name}
+                  </Link>
+                </td>
+                <td>{dayjs(event.event_date).format("DD-MM-YYYY")}</td>
+                <td>{counts.nonVeg}</td>
+                <td>{counts.common}</td>
+                <td>{counts.veg}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </EventTable>
     </Container>
   );
 };

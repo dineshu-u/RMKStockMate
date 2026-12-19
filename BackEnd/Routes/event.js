@@ -70,7 +70,7 @@ router.post('/addevent', (req, res) => {
 });
 
 router.get('/events', (req, res) => {
-  const sqlSelect = "SELECT id, event_name, event_date FROM events";
+  const sqlSelect = "SELECT id, event_name, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, meal_details FROM events";
   
   db.query(sqlSelect, (err, result) => {
     if (err) {
@@ -89,7 +89,7 @@ router.get('/eventdetail', (req, res) => {
     return res.status(400).json({ error: 'Event ID is required' });
   }
 
-  const sqlSelect = "SELECT * FROM events WHERE id = ?";
+  const sqlSelect = "SELECT id, event_name, institution, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, meal_details, day, no_of_people FROM events WHERE id = ?";
 
   db.query(sqlSelect, [eventId], (err, result) => {
     if (err) {

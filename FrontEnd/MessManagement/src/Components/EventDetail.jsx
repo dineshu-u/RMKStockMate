@@ -443,16 +443,39 @@ const EventDetail = () => {
                 {items.length === 0 ? (
                   <EmptyItemsNotice>No items added for this meal.</EmptyItemsNotice>
                 ) : (
-                  <ItemTable>
-                    {items.map((item, itemIdx) => (
-                      <ItemRow key={itemIdx}>
-                        <ItemName>
-                          <span>{item.name}</span>
-                        </ItemName>
-                        <ItemQuantity>{item.quantity}</ItemQuantity>
-                      </ItemRow>
-                    ))}
-                  </ItemTable>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', padding: '12px 16px' }}>
+                    {[
+                      { key: 'non_veg', label: 'Non-Veg', color: '#b91c1c', bg: '#fef2f2' },
+                      { key: 'common', label: 'Common', color: '#0f4c6c', bg: '#f0f9ff' },
+                      { key: 'veg', label: 'Veg', color: '#15803d', bg: '#f0fdf4' },
+                    ].map((col) => {
+                      const colItems = items.filter((item) => {
+                        const raw = String(item?.diet_type || item?.category || item?.type || 'common').toLowerCase();
+                        if (col.key === 'non_veg') return raw.includes('non-veg') || raw.includes('non_veg') || raw.includes('non veg') || raw.includes('nonveg');
+                        if (col.key === 'veg') return raw === 'veg' || (raw.includes('veg') && !raw.includes('non'));
+                        return !raw.includes('veg');
+                      });
+                      return (
+                        <div key={col.key} style={{ border: `1px solid ${col.color}33`, borderRadius: 8, overflow: 'hidden', background: '#fff' }}>
+                          <div style={{ background: col.color, color: '#fff', padding: '6px 10px', fontWeight: 700, fontSize: '0.88rem', textAlign: 'center' }}>
+                            {col.label}
+                          </div>
+                          <div style={{ padding: '8px 10px', background: col.bg, minHeight: 42 }}>
+                            {colItems.length === 0 ? (
+                              <div style={{ color: '#94a3b8', textAlign: 'center' }}>—</div>
+                            ) : (
+                              colItems.map((item, itemIdx) => (
+                                <div key={itemIdx} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: itemIdx < colItems.length - 1 ? '1px solid #e2e8f0' : 'none', fontSize: '0.9rem' }}>
+                                  <span>{item.name}</span>
+                                  <strong style={{ marginLeft: 8 }}>{item.quantity}</strong>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </MealCard>
             );
@@ -463,4 +486,4 @@ const EventDetail = () => {
   );
 };
 
-export default EventDetail;
+export default EventDetail;
