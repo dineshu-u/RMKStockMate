@@ -14,9 +14,9 @@ const STARTER_CHIPS = [
 
 const AskButton = styled.button`
   position: fixed;
-  right: 20px;
-  bottom: ${(props) => (props.$lifted ? '104px' : '20px')};
-  z-index: 1200;
+  right: 24px;
+  bottom: ${(props) => (props.$lifted ? '104px' : '24px')};
+  z-index: 40;
   background-color: #164863;
   color: #ffffff;
   border: none;
@@ -35,8 +35,8 @@ const AskButton = styled.button`
 
 const DrawerPanel = styled.section`
   position: fixed;
-  right: 20px;
-  bottom: 84px;
+  right: 24px;
+  bottom: 88px;
   z-index: 1200;
   width: min(420px, calc(100vw - 32px));
   height: min(620px, calc(100vh - 120px));

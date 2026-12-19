@@ -42,13 +42,13 @@ const DashboardBarGraph = ({ data }) => {
         margin={{
           top: 20,
           right: 10,
-          left: -20,
-          bottom: -20,
+          left: 12,
+          bottom: 5,
         }}
       >
         <CartesianGrid stroke="white" strokeDasharray="3 3" />
         <XAxis dataKey="status" />
-        <YAxis />
+        <YAxis width={56} />
         <Tooltip content={<CustomTooltip />} />
         <Legend />
         <Bar type="monotone" dataKey="students" fill="#9CDBA6" barSize={40} animationBegin={0} animationDuration={1400} />

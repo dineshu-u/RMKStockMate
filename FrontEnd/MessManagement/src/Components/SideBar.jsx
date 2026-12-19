@@ -49,14 +49,18 @@ const SidebarItem = styled.li`
   }
 
   a {
-    font-size: 15px;
+    font-size: 14px;
     line-height: 1.35;
     text-align: left;
     display: flex;
     justify-content: flex-start;
     align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
+    gap: 8px;
+    /* Labels (e.g. "View Event menu", "Attendance Report") stay on one
+       line instead of wrapping mid-phrase under the icon. */
+    white-space: nowrap;
+    min-width: 0;
+    padding: 10px;
     border-radius: 8px;
     border-left: 5px solid transparent;
     text-decoration: none;
@@ -78,6 +82,14 @@ const SidebarItem = styled.li`
 
   a svg {
     flex-shrink: 0;
+  }
+
+  /* Icon shrinks a touch on the narrow sidebar so long labels still fit. */
+  @media (max-width: 1100px) {
+    a img {
+      width: 24px;
+      height: 24px;
+    }
   }
 `;
 

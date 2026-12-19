@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import './Dashboard.css';
-import DashboardBarGraph from './DashboardBarGraph';
 import DashboardLineChart from './DashboardLineChart';
-import DashboardBarGraph2 from './DashboardPieChart';
 import DashboardPieChart from './DashboardPieChart';
 import dayjs from 'dayjs';
 import { authFetchHeaders } from '../utils/auth';
@@ -72,10 +70,10 @@ function DashBoard() {
             <div className="grid-container">
                 <div className='home-grid-db'>
                     <GridItem title="Today's Expense">
-                        <DashboardPieChart data={barGraphData}/>
+                        <DashboardPieChart data={barGraphData} emptyLabel="No expenses recorded today" showPurchaseLink />
                     </GridItem>
                     <GridItem title="Monthly Expense">
-                        <DashboardPieChart data={pieChartData}/>
+                        <DashboardPieChart data={pieChartData} emptyLabel="No expenses recorded this month" showPurchaseLink />
                     </GridItem>
                     <GridItem title="Week's Expense">
                         <DashboardLineChart data={lineChartData} />
@@ -97,8 +95,8 @@ function DashBoard() {
                             Today's Attendance ({attendanceData.date})
                         </h3>
                         <div style={{ textAlign: 'right' }}>
-                            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#164863' }}>
-                                {attendanceData.grandTotal.toLocaleString()}
+                            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#164863', fontVariantNumeric: 'tabular-nums' }}>
+                                {attendanceData.grandTotal.toLocaleString('en-IN')}
                             </div>
                             <div style={{ fontSize: '0.8rem', fontWeight: 600, color: attendanceData.complete ? '#059669' : '#b45309' }}>
                                 {attendanceData.recordedPairs === 0
@@ -119,8 +117,8 @@ function DashBoard() {
                                     <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>
                                         {cat.name}
                                     </div>
-                                    <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#164863' }}>
-                                        {cat.total.toLocaleString()}
+                                    <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#164863', fontVariantNumeric: 'tabular-nums' }}>
+                                        {cat.total.toLocaleString('en-IN')}
                                     </div>
                                 </div>
                             ))}

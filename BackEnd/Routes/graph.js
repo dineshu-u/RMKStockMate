@@ -5,7 +5,9 @@ const router = express.Router();
 const getLast7Days = () => {
     const today = new Date();
     const last7Days = [];
-    for (let i = 0; i < 7; i++) {
+    // Oldest → newest so the dashboard X-axis reads left-to-right
+    // chronologically (e.g. 13 → 19) instead of reversed.
+    for (let i = 6; i >= 0; i--) {
         const date = new Date(today);
         date.setDate(today.getDate() - i);
         last7Days.push(date.toISOString().split('T')[0]);
