@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import { thisMonthVsLastMonth, last7DaysVsPrevious7Days } from '../utils/reportDatePresets';
+import { thisMonthVsLastMonth, last7DaysVsPrevious7Days, thisMonth, previousMonth } from '../utils/reportDatePresets';
 
 const ReportsContainer = styled.div`
   padding: 0 0 20px;
@@ -183,7 +183,7 @@ const SingleDateReportCard = ({ title, route, buttonText = "Fetch Report" }) => 
 
   const handleFetch = () => {
     if (!fromDate || !toDate) {
-      toast.error('Please select both the From date and the To date.');
+      toast.error('Please select both the From date and the To date. Or use a quick preset above.');
       return;
     }
 
@@ -192,9 +192,22 @@ const SingleDateReportCard = ({ title, route, buttonText = "Fetch Report" }) => 
     navigate(route, { state: { fromDate: formattedFromDate, toDate: formattedToDate } });
   };
 
+  const applyPreset = (preset) => {
+    setFromDate(preset.fromDate);
+    setToDate(preset.toDate);
+  };
+
   return (
     <ReportCardContainer>
       <ReportCardTitle>{title}</ReportCardTitle>
+      <PresetRow>
+        <PresetButton type="button" onClick={() => applyPreset(thisMonth())}>
+          This Month
+        </PresetButton>
+        <PresetButton type="button" onClick={() => applyPreset(previousMonth())}>
+          Previous Month
+        </PresetButton>
+      </PresetRow>
       <DatePickerContainer>
         <LocalizationProvider dateAdapter={AdapterDayjs}>
           <PeriodPickersRow>

@@ -6,6 +6,29 @@ const { generateMonthlyLedgerPDF } = require('../utils/pdfGenerators');
 
 const router = express.Router();
 
+// MySQL SUM()/AVG() and JS float math can surface artifacts like
+// 12.949999999999996. Round every quantity/amount the API returns (and the
+// rows fed to the PDF generator) to 2dp; unitPrice is left raw because it is
+// a rate that later amounts are multiplied by, and is rounded at display.
+const round2 = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Number(n.toFixed(2)) : 0;
+};
+
+function normalizeRows(rows) {
+    return (rows || []).map((row) => ({
+        ...row,
+        purchaseQuantity: round2(row.purchaseQuantity),
+        purchaseAmount: round2(row.purchaseAmount),
+        openingStock: round2(row.openingStock),
+        adjustedOpeningStock: round2(row.adjustedOpeningStock),
+        RMK: round2(row.RMK),
+        RMD: round2(row.RMD),
+        RMKCET: round2(row.RMKCET),
+        RMKSCHOOL: round2(row.RMKSCHOOL),
+    }));
+}
+
 // First day of the previous month and of the month containing `fdate` (YYYY-MM-DD)
 // as plain date literals, so `date >= ? AND date < ?` predicates stay sargable
 // and hit the idx_item_date / idx_date indexes instead of wrapping `date` in DATE_FORMAT().
@@ -83,7 +106,7 @@ LEFT JOIN (
 ON p_sub.item = d_sub.item;
     `, [fdate, prevStart, thisStart, fdate, fdate, tdate, fdate, tdate]);
 
-    res.status(200).send(rows);
+    res.status(200).send(normalizeRows(rows));
 });
 
 router.post('/send-report', async (req, res) => {
@@ -168,7 +191,7 @@ router.post('/send-report', async (req, res) => {
     `;
 
     const [rows] = await db.promise().query(sqlQuery, [fdate, prevStart, thisStart, fdate, fdate, tdate, fdate, tdate]);
-    const reportData = rows;
+    const reportData = normalizeRows(rows);
 
     const pdfBuffer = await generateMonthlyLedgerPDF(reportData, fdate, tdate, isResidential);
     const filename = isResidential

@@ -11,27 +11,39 @@ import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
 const Test = styled.div`
-  height: 100%;
-  display: flex;
+    display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-start;
+  width: 100%;
 `;
 
 const ButtonContainer = styled.div`
   display: flex;
   justify-content: center;
-  gap: 20px; 
+  gap: 20px;
   margin-bottom: 20px;
   top: 150px;
-  z-index: 10; 
+  z-index: 10;
+
+  /* Print Monthly Report / Export to Excel / Send Report / Residential
+     Mail are screen-only actions — never on the printed ledger. */
+  @media print {
+    display: none !important;
+  }
 `;
 
 const ReportContainer = styled.div`
-  margin-top: 80px; 
   width: 100%;
-  max-height: 80vh; 
-  overflow-y: auto; 
+  max-width: 100%;
+  overflow-x: auto;
+  box-sizing: border-box;
+
+  @media print {
+    overflow: visible !important;
+    width: 100%;
+    max-width: 100%;
+  }
 `;
 
 const PrintButton = styled.button`
@@ -164,6 +176,8 @@ const Modal = styled.div`
       transform: translateY(0);
     }
   }
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
 `;
 
 const ModalTitle = styled.h2`
@@ -397,7 +411,7 @@ const PrintMonthlyReport = () => {
         />
         <ExportButton onClick={handleExport}>Export to Excel</ExportButton>
         <SendButton onClick={() => openSendModal(false)} disabled={isSending}>Send Report</SendButton>
-        <ResidentialButton onClick={() => openSendModal(true)} disabled={isSending}>Residential mail</ResidentialButton>
+        <ResidentialButton onClick={() => openSendModal(true)} disabled={isSending}>Residential Mail</ResidentialButton>
       </ButtonContainer>
       <ReportContainer>
         <MonthlyReport ref={reportRef} fromDate={fromDate} toDate={toDate} />

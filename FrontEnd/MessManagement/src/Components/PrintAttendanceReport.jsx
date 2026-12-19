@@ -18,26 +18,28 @@ import Logo from '../assets/Logo.png';
 const API_URL = `${import.meta.env.VITE_RMK_MESS_URL}/attendance`;
 
 const Test = styled.div`
-  height: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-start;
+  width: 100%;
 `;
 
 const ButtonContainer = styled.div`
   display: flex;
   justify-content: center;
   gap: 20px;
-  margin: 20px 0;
+  margin: 0 0 24px;
   z-index: 10;
   flex-wrap: wrap;
+  width: 100%;
 `;
 
 const ReportContainer = styled.div`
   width: 100%;
-  max-height: 80vh;
-  overflow-y: auto;
+  max-width: 100%;
+  overflow-x: auto;
+  box-sizing: border-box;
 `;
 
 const ActionButton = styled.button`
@@ -136,6 +138,8 @@ const ControlsBar = styled.div`
   padding: 16px 22px;
   width: 100%;
   max-width: 1250px;
+  box-sizing: border-box;
+  margin: 0 auto 24px;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
   display: flex;
   flex-direction: column;
@@ -145,17 +149,21 @@ const ControlsBar = styled.div`
 const ViewTabs = styled.div`
   display: flex;
   gap: 10px;
+  flex-wrap: wrap;
+  /* Clear space below the mode tabs so floating date labels never touch them. */
+  margin-bottom: 18px;
 `;
 
 const TabButton = styled.button`
-  padding: 9px 18px;
+  padding: 10px 18px;
+  min-height: 44px;
   border-radius: 6px;
   border: 1px solid ${props => (props.$active ? '#164863' : '#cbd5e1')};
   background-color: ${props => (props.$active ? '#164863' : '#f1f5f9')};
-  color: ${props => (props.$active ? 'white' : '#475569')};
+  color: ${props => (props.$active ? 'white' : '#172b38')};
   font-weight: 700;
   cursor: pointer;
-  font-size: 0.9rem;
+  font-size: 15px;
 
   &:hover {
     border-color: #164863;
@@ -164,15 +172,27 @@ const TabButton = styled.button`
 
 const FiltersRow = styled.div`
   display: flex;
-  gap: 16px;
+  gap: 12px;
   align-items: center;
   flex-wrap: wrap;
+  min-height: 44px;
+
+  .MuiFormControl-root,
+  .MuiInputBase-root {
+    height: 44px;
+  }
+
+  .MuiInputBase-input {
+    font-size: 15px;
+    color: #172b38;
+  }
 
   select {
+    height: 44px;
     padding: 9px 12px;
     border: 2px solid #164863;
     border-radius: 6px;
-    font-size: 0.9rem;
+    font-size: 15px;
     font-weight: 600;
     color: #164863;
     background: #f8fafc;
@@ -259,7 +279,7 @@ const SummaryBanner = styled.div`
   }
 
   .status {
-    font-size: 0.85rem;
+    font-size: 15px;
     font-weight: 600;
     color: ${props => (props.$complete ? '#059669' : '#b45309')};
   }
@@ -273,9 +293,10 @@ const ReportTable = styled.table`
 
   th, td {
     border: 1px solid #cbd5e1;
-    padding: 8px 8px;
+    padding: 8px 10px;
     text-align: center;
-    font-size: 13px;
+    font-size: 15px;
+    color: #172b38;
   }
 
   th {
@@ -304,8 +325,8 @@ const ReportTable = styled.table`
   }
 
   .na {
-    color: #94a3b8;
-    font-size: 12px;
+    color: #64748b;
+    font-size: 15px;
   }
 
   .missing {
@@ -357,6 +378,8 @@ const Modal = styled.div`
   max-width: 560px;
   box-sizing: border-box;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
 `;
 
 const FormGroup = styled.div`
@@ -883,7 +906,7 @@ const PrintAttendanceReport = () => {
         />
         <ExportButton onClick={handleExport}>Export to Excel</ExportButton>
         <SendButton onClick={() => openSendModal(false)}>Send Report</SendButton>
-        <ResidentialButton onClick={() => openSendModal(true)}>Residential mail</ResidentialButton>
+        <ResidentialButton onClick={() => openSendModal(true)}>Residential Mail</ResidentialButton>
       </ButtonContainer>
 
       <ControlsBar>
@@ -903,7 +926,7 @@ const PrintAttendanceReport = () => {
                   format="YYYY-MM-DD"
                   slotProps={{ textField: { size: 'small' } }}
                 />
-                <ActionButton style={{ padding: '9px 18px', fontSize: '0.9rem' }} onClick={() => fetchReport({ view: 'daily' })}>
+                <ActionButton style={{ height: '44px', padding: '0 18px', fontSize: '15px' }} onClick={() => fetchReport({ view: 'daily' })}>
                   Fetch
                 </ActionButton>
               </>
@@ -924,7 +947,7 @@ const PrintAttendanceReport = () => {
                   slotProps={{ textField: { size: 'small' } }}
                 />
                 <ActionButton
-                  style={{ padding: '9px 18px', fontSize: '0.9rem' }}
+                  style={{ height: '44px', padding: '0 18px', fontSize: '15px' }}
                   onClick={() => fetchReport({ view })}
                 >
                   Fetch

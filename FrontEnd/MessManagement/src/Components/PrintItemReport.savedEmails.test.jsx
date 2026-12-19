@@ -94,7 +94,7 @@ describe('PrintItemReport saved email picker', () => {
     renderPage();
     await selectChicken(user);
 
-    await user.click(screen.getByRole('button', { name: 'Residential mail' }));
+    await user.click(screen.getByRole('button', { name: 'Residential Mail' }));
     const toInput = await screen.findByLabelText(/To \(Recipient Email\)/);
 
     // Saved emails come from the shared /emails list (no category priority).
@@ -143,7 +143,7 @@ describe('PrintItemReport saved email picker', () => {
     renderPage();
     await selectChicken(user);
 
-    await user.click(screen.getByRole('button', { name: 'Residential mail' }));
+    await user.click(screen.getByRole('button', { name: 'Residential Mail' }));
     const toInput = await screen.findByLabelText(/To \(Recipient Email\)/);
     await user.click(toInput);
 

@@ -7,11 +7,11 @@ import * as XLSX from 'xlsx';
 import EventDetail from './EventDetail';
 
 const Test = styled.div`
-  height: 100%;
-  display: flex;
+    display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-start;
+  width: 100%;
 `;
 
 const ButtonContainer = styled.div`
@@ -24,10 +24,10 @@ const ButtonContainer = styled.div`
 `;
 
 const ReportContainer = styled.div`
-  margin-top: 80px;
   width: 100%;
-  max-height: 80vh;
-  overflow-y: auto;
+  max-width: 100%;
+  overflow-x: auto;
+  box-sizing: border-box;
 `;
 
 const PrintButton = styled.button`

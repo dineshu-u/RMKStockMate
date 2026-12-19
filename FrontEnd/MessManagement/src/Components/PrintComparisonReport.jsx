@@ -11,10 +11,10 @@ import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
 const Test = styled.div`
-  height: 100%;
-  display: flex;
+    display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
+  width: 100%;
 `;
 
 const ButtonContainer = styled.div`
@@ -27,8 +27,9 @@ const ButtonContainer = styled.div`
 
 const ReportContainer = styled.div`
   width: 100%;
-  max-height: 80vh; 
-  overflow-y: auto; 
+  max-width: 100%;
+  overflow-x: auto;
+  box-sizing: border-box;
 `;
 
 const PrintButton = styled.button`
@@ -140,6 +141,8 @@ const Modal = styled.div`
       transform: translateY(0);
     }
   }
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
 `;
 
 const ModalTitle = styled.h2`
@@ -405,7 +408,7 @@ const PrintComparisonReport = () => {
         />
         <ExportButton onClick={handleExport}>Export to Excel</ExportButton>
         <SendButton onClick={() => openSendModal(false)} disabled={isSending}>Send Report</SendButton>
-        <ResidentialButton onClick={() => openSendModal(true)} disabled={isSending}>Residential mail</ResidentialButton>
+        <ResidentialButton onClick={() => openSendModal(true)} disabled={isSending}>Residential Mail</ResidentialButton>
       </ButtonContainer>
       <ReportContainer>
         <ComparisonReport ref={reportRef} fromDate={fromDate} toDate={toDate} />

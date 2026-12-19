@@ -58,6 +58,13 @@ const SearchContainer = styled.div`
   }
 `;
 
+const TableScroll = styled.div`
+  overflow-x: auto;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+`;
+
 const TableHeader = styled.table`
   width: 100%;
   border-collapse: collapse;
@@ -127,6 +134,7 @@ function AvailableStock() {
         />
         <button className="search-button" onClick={() => handleSearch({ target: { value: searchTerm } })}>Search</button>
       </SearchContainer>
+      <TableScroll>
       <TableHeader>
         <thead>
           <tr>
@@ -149,6 +157,7 @@ function AvailableStock() {
           )}
         </tbody>
       </TableHeader>
+      </TableScroll>
     </Container>
   );
 }

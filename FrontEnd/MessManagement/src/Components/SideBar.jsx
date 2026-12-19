@@ -13,13 +13,18 @@ import vendor from '../assets/vendor.png';
 import { FaUserCheck, FaClipboardList } from 'react-icons/fa';
 const SidebarContainer = styled.div`
   background-color: white;
-  /* Stretches with the layout row instead of forcing its own 100vh
-     (which pushed the footer down and left blank space). */
+  /* Sticky below the navbar: stays put while the main page scrolls as the
+     single vertical scroll container (own scroll only if the list is long). */
+  position: sticky;
+  top: 68px;
+  height: calc(100vh - 68px);
+  align-self: flex-start;
   flex: 1;
   width: 220px;
   display: flex;
   flex-direction: column;
   padding: 12px 10px;
+  box-sizing: border-box;
   overflow-y: auto;
 `;
 

@@ -68,7 +68,7 @@ describe('PrintItemReport Residential mail', () => {
     await user.type(itemInput, 'chi{Enter}');
     expect(await screen.findByText(/Item: CHICKEN/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Residential mail' }));
+    await user.click(screen.getByRole('button', { name: 'Residential Mail' }));
 
     expect(
       await screen.findByText('Send Item Comparison Report', { exact: true })
@@ -82,14 +82,12 @@ describe('PrintItemReport Residential mail', () => {
 
     await user.type(screen.getByLabelText(/To \(Recipient Email\)/), 'hostel@example.com');
 
-    // Modal "Send Email" (second button with that name), then confirm.
+    // No second confirmation step: one click on the modal's "Send Email"
+    // (last button with that name) sends immediately.
+    expect(screen.queryByRole('button', { name: 'Yes, Send Email' })).toBeNull();
+    expect(screen.queryByText('Send Residential Item Comparison Report?')).toBeNull();
     const sendButtons = screen.getAllByRole('button', { name: 'Send Email' });
     await user.click(sendButtons[sendButtons.length - 1]);
-    expect(
-      await screen.findByText('Send Residential Item Comparison Report?')
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Yes, Send Email' }));
 
     await waitFor(() => expect(axios.post).toHaveBeenCalled());
     const [url, payload] = axios.post.mock.calls[0];
@@ -122,9 +120,9 @@ describe('PrintItemReport Residential mail', () => {
     );
 
     await user.type(screen.getByLabelText(/To \(Recipient Email\)/), 'hostel@example.com');
+    expect(screen.queryByRole('button', { name: 'Yes, Send Email' })).toBeNull();
     const modalSendButtons = screen.getAllByRole('button', { name: 'Send Email' });
     await user.click(modalSendButtons[modalSendButtons.length - 1]);
-    await user.click(await screen.findByRole('button', { name: 'Yes, Send Email' }));
 
     await waitFor(() => expect(axios.post).toHaveBeenCalled());
     const [, payload] = axios.post.mock.calls[0];

@@ -1,6 +1,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import dayjs from 'dayjs';
 import Reports from './Reports';
 
 describe('Reports period boxes', () => {
@@ -48,5 +50,42 @@ describe('Reports period boxes', () => {
     expect(screen.getAllByLabelText('To Date').length).toBeGreaterThan(0);
     expect(screen.getByText('Monthly Ledger Report')).toBeInTheDocument();
     expect(screen.getByText('Category-wise Summary')).toBeInTheDocument();
+  });
+
+  it('single-date cards have This Month / Previous Month quick buttons that fill From/To', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(
+      <MemoryRouter initialEntries={['/dashboard/reports']}>
+        <Reports />
+      </MemoryRouter>
+    );
+
+    const monthlyCard = (await screen.findByText('Monthly Ledger Report')).closest('div');
+    const categoryCard = screen.getByText('Category-wise Summary').closest('div');
+
+    // Both single-date cards get both quick buttons.
+    expect(within(monthlyCard).getByRole('button', { name: 'This Month' })).toBeInTheDocument();
+    expect(within(monthlyCard).getByRole('button', { name: 'Previous Month' })).toBeInTheDocument();
+    expect(within(categoryCard).getByRole('button', { name: 'This Month' })).toBeInTheDocument();
+    expect(within(categoryCard).getByRole('button', { name: 'Previous Month' })).toBeInTheDocument();
+
+    const inputValues = (card) => [...card.querySelectorAll('input')].map((i) => i.value);
+    const today = dayjs();
+
+    // Monthly Ledger: "This Month" fills 1st of this month -> today.
+    await user.click(within(monthlyCard).getByRole('button', { name: 'This Month' }));
+    expect(inputValues(monthlyCard)).toContain(today.startOf('month').format('YYYY-MM-DD'));
+    expect(inputValues(monthlyCard)).toContain(today.format('YYYY-MM-DD'));
+
+    // Monthly Ledger: "Previous Month" fills the whole of last month.
+    const lastMonth = today.subtract(1, 'month');
+    await user.click(within(monthlyCard).getByRole('button', { name: 'Previous Month' }));
+    expect(inputValues(monthlyCard)).toContain(lastMonth.startOf('month').format('YYYY-MM-DD'));
+    expect(inputValues(monthlyCard)).toContain(lastMonth.endOf('month').format('YYYY-MM-DD'));
+
+    // Category-wise: presets work independently of the Monthly card.
+    await user.click(within(categoryCard).getByRole('button', { name: 'This Month' }));
+    expect(inputValues(categoryCard)).toContain(today.startOf('month').format('YYYY-MM-DD'));
+    expect(inputValues(categoryCard)).toContain(today.format('YYYY-MM-DD'));
   });
 });

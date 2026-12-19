@@ -30,6 +30,9 @@ const ButtonContainer = styled.div`
 
 const ReportContainer = styled.div`
   width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  box-sizing: border-box;
 `;
 
 /* Blue for print / download (view actions), green for sending. */
@@ -148,6 +151,8 @@ const Modal = styled.div`
       transform: translateY(0);
     }
   }
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
 `;
 
 const ModalTitle = styled.h2`
@@ -160,29 +165,6 @@ const ModalSubtitle = styled.p`
   margin: 0 0 25px;
   color: #334155;
   font-size: 16px;
-`;
-
-const ConfirmBox = styled.div`
-  background: #e6f0f5;
-  border: 2px solid #164863;
-  border-radius: 8px;
-  padding: 16px 20px;
-  margin-bottom: 25px;
-
-  h3 {
-    margin: 0 0 8px;
-    font-size: 18px;
-    color: #164863;
-  }
-
-  p {
-    margin: 0;
-    font-size: 16px;
-    line-height: 1.5;
-    color: #172b38;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-  }
 `;
 
 const FormGroup = styled.div`
@@ -319,7 +301,6 @@ const PrintItemReport = () => {
   const [subject, setSubject] = useState('RMKStockMate - Item-Wise Period Comparison Report');
   const [message, setMessage] = useState('Please find attached the Item-Wise Period Comparison Report.');
   const [isSending, setIsSending] = useState(false);
-  const [confirmingSend, setConfirmingSend] = useState(false);
   const [residentialOnly, setResidentialOnly] = useState(false);
   // Saved recipient emails (GET /emails) for the To-field autocomplete.
 
@@ -406,12 +387,6 @@ const PrintItemReport = () => {
       return;
     }
 
-    // First click only asks for confirmation; the second click sends.
-    if (!confirmingSend) {
-      setConfirmingSend(true);
-      return;
-    }
-
     setIsSending(true);
 
     try {
@@ -432,7 +407,6 @@ const PrintItemReport = () => {
       await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/item/send-report`, params);
       toast.success(`The report email was sent to ${recipientEmail.trim()}.`);
       setIsSendModalOpen(false);
-      setConfirmingSend(false);
       setRecipientEmail('');
     } catch (error) {
       console.error('Error sending report:', error);
@@ -458,13 +432,11 @@ const PrintItemReport = () => {
         ? 'Please find attached the Residential (Schools) Item-Wise Period Comparison Report.'
         : 'Please find attached the Item-Wise Period Comparison Report.'
     );
-    setConfirmingSend(false);
     setIsSendModalOpen(true);
   };
 
   const closeSendModal = () => {
     setIsSendModalOpen(false);
-    setConfirmingSend(false);
     setResidentialOnly(false);
     setRecipientEmail('');
     setSubject('RMKStockMate - Item-Wise Period Comparison Report');
@@ -490,7 +462,7 @@ const PrintItemReport = () => {
         />
         <ExportButton onClick={handleExport}>Download Excel</ExportButton>
         <SendButton onClick={() => openSendModal(false)} disabled={isSending}>Send Email</SendButton>
-        <ResidentialButton onClick={() => openSendModal(true)} disabled={isSending}>Residential mail</ResidentialButton>
+        <ResidentialButton onClick={() => openSendModal(true)} disabled={isSending}>Residential Mail</ResidentialButton>
       </ButtonContainer>
       <ReportContainer>
         <div ref={contentRef}>
@@ -510,80 +482,50 @@ const PrintItemReport = () => {
         <ModalOverlay onClick={closeSendModal}>
           <Modal onClick={(e) => e.stopPropagation()}>
             <ModalTitle>Send Item Comparison Report</ModalTitle>
-            <ModalSubtitle>
-              {confirmingSend
-                ? 'Please check the details below, then confirm to send the email.'
-                : 'Enter the email address below to send this report.'}
-            </ModalSubtitle>
+            <ModalSubtitle>Enter the email address below to send this report.</ModalSubtitle>
 
-            {confirmingSend ? (
-              <ConfirmBox>
-                <h3>{residentialOnly ? 'Send Residential Item Comparison Report?' : 'Send this report email?'}</h3>
-                <p>
-                  To: <strong>{recipientEmail.trim()}</strong>
-                  <br />
-                  Report: {attachmentFileName}
-                  <br />
-                  Items: {getSelectedItems().join(', ')}
-                </p>
-              </ConfirmBox>
-            ) : (
-              <>
-                <SavedEmailPicker
-                  value={recipientEmail}
-                  onChange={(value) => { setRecipientEmail(value); setConfirmingSend(false); }}
-                  scopeCategory={residentialOnly ? 'residential' : 'general'}
-                />
+            <SavedEmailPicker
+              value={recipientEmail}
+              onChange={(value) => setRecipientEmail(value)}
+              scopeCategory={residentialOnly ? 'residential' : 'general'}
+            />
 
-                <FormGroup>
-                  <Label htmlFor="subject">Subject</Label>
-                  <Input
-                    id="subject"
-                    type="text"
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                  />
-                </FormGroup>
+            <FormGroup>
+              <Label htmlFor="subject">Subject</Label>
+              <Input
+                id="subject"
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+              />
+            </FormGroup>
 
-                <FormGroup>
-                  <Label htmlFor="message">Message (Optional)</Label>
-                  <TextArea
-                    id="message"
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Optional message to include in the email..."
-                  />
-                </FormGroup>
+            <FormGroup>
+              <Label htmlFor="message">Message (Optional)</Label>
+              <TextArea
+                id="message"
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="Optional message to include in the email..."
+              />
+            </FormGroup>
 
-                <AttachmentInfo>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                    <polyline points="14 2 14 8 20 8"></polyline>
-                    <line x1="16" y1="13" x2="8" y2="13"></line>
-                    <line x1="16" y1="17" x2="8" y2="17"></line>
-                    <polyline points="10 9 9 9 8 9"></polyline>
-                  </svg>
-                  <AttachmentFileName title={attachmentFileName}>{attachmentFileName}</AttachmentFileName>
-                </AttachmentInfo>
-              </>
-            )}
+            <AttachmentInfo>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+                <line x1="16" y1="17" x2="8" y2="17"></line>
+                <polyline points="10 9 9 9 8 9"></polyline>
+              </svg>
+              <AttachmentFileName title={attachmentFileName}>{attachmentFileName}</AttachmentFileName>
+            </AttachmentInfo>
 
             <ModalActions>
-              {confirmingSend ? (
-                <>
-                  <CancelButton onClick={() => setConfirmingSend(false)} disabled={isSending}>No, Go Back</CancelButton>
-                  <SendModalButton onClick={handleSendReport} disabled={isSending}>
-                    {isSending ? 'Sending...' : 'Yes, Send Email'}
-                  </SendModalButton>
-                </>
-              ) : (
-                <>
-                  <CancelButton onClick={closeSendModal} disabled={isSending}>Cancel</CancelButton>
-                  <SendModalButton onClick={handleSendReport} disabled={isSending}>
-                    Send Email
-                  </SendModalButton>
-                </>
-              )}
+              <CancelButton onClick={closeSendModal} disabled={isSending}>Cancel</CancelButton>
+              <SendModalButton onClick={handleSendReport} disabled={isSending}>
+                {isSending ? 'Sending...' : 'Send Email'}
+              </SendModalButton>
             </ModalActions>
           </Modal>
         </ModalOverlay>

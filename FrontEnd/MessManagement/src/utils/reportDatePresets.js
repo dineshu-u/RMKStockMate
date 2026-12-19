@@ -22,6 +22,32 @@ export const thisMonthVsLastMonth = (now = dayjs()) => {
   };
 };
 
+/**
+ * Single-range presets for the standard ledger reports (Monthly Ledger,
+ * Category-wise Summary), whose cards take one From/To range.
+ *
+ * `thisMonth` mirrors Period 2 of `thisMonthVsLastMonth` (1st → today);
+ * `previousMonth` is the whole of last month.
+ *
+ * @param {dayjs.Dayjs} [now] reference date (defaults to today)
+ * @returns {{fromDate: object, toDate: object}}
+ */
+export const thisMonth = (now = dayjs()) => {
+  const reference = dayjs(now);
+  return {
+    fromDate: reference.startOf('month'),
+    toDate: reference,
+  };
+};
+
+export const previousMonth = (now = dayjs()) => {
+  const lastMonth = dayjs(now).subtract(1, 'month');
+  return {
+    fromDate: lastMonth.startOf('month'),
+    toDate: lastMonth.endOf('month'),
+  };
+};
+
 export const last7DaysVsPrevious7Days = (now = dayjs()) => {
   const reference = dayjs(now).startOf('day');
   return {

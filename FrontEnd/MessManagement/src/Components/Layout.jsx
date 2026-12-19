@@ -39,9 +39,9 @@ const MainFrame = styled.main`
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  /* Modest, consistent padding — the content fills the space next to the
-     sidebar instead of sitting inside large blank margins. */
-  padding: 16px 20px;
+  /* Modest padding, plus 84px at the bottom so the floating
+     "Ask Assistant" button never covers the last rows/actions. */
+  padding: 16px 20px 84px;
   background-color: #f4f4f4;
 `;
 

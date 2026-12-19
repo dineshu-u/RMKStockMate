@@ -80,6 +80,13 @@ const SearchInput = styled.input`
   }
 `;
 
+const TableScroll = styled.div`
+  overflow-x: auto;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+`;
+
 const Table = styled.table`
   width: 100%;
   border-collapse: collapse;
@@ -249,7 +256,6 @@ const VendorList = () => {
   const [recipientEmail, setRecipientEmail] = useState('');
   const [emailSubject, setEmailSubject] = useState('');
   const [emailMessage, setEmailMessage] = useState('');
-  const [confirmingSend, setConfirmingSend] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -396,13 +402,11 @@ const VendorList = () => {
   const openEmailModal = () => {
     setEmailSubject(`RMKStockMate - Vendor Details Report (${todayStr})`);
     setEmailMessage(`Please find attached the Vendor Details Report — ${vendorScopeLabel}.`);
-    setConfirmingSend(false);
     setEmailModalOpen(true);
   };
 
   const closeEmailModal = () => {
     setEmailModalOpen(false);
-    setConfirmingSend(false);
     setRecipientEmail('');
   };
 
@@ -411,10 +415,6 @@ const VendorList = () => {
     const email = recipientEmail.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       toast.error('Please enter a valid email address, like name@example.com.');
-      return;
-    }
-    if (!confirmingSend) {
-      setConfirmingSend(true);
       return;
     }
     setSendingEmail(true);
@@ -462,21 +462,9 @@ const VendorList = () => {
 
     {emailModalOpen && (
       <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1400 }}>
-        <form onSubmit={handleSendVendorMail} style={{ background: '#fff', padding: 24, borderRadius: 12, width: 'min(500px, 92vw)', overflow: 'hidden', boxShadow: '0 10px 28px rgba(0,0,0,0.22)' }}>
+        <form onSubmit={handleSendVendorMail} style={{ background: '#fff', padding: 24, borderRadius: 12, width: 'min(500px, 92vw)', maxHeight: 'calc(100vh - 40px)', overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box', boxShadow: '0 10px 28px rgba(0,0,0,0.22)' }}>
           <h3 style={{ margin: '0 0 14px', color: '#164863' }}>Send Vendor List Report</h3>
-          {confirmingSend ? (
-            <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, padding: 14, marginBottom: 16, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
-              <h4 style={{ margin: '0 0 8px', color: '#164863' }}>Send this report email?</h4>
-              <p style={{ margin: 0, color: '#334155', lineHeight: 1.6, fontSize: '0.92rem', overflowWrap: 'anywhere', wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' }}>
-                To: <strong>{recipientEmail.trim()}</strong>
-                <br />
-                Report: {attachmentFileName}
-                <br />
-                Scope: {vendorScopeLabel}
-              </p>
-            </div>
-          ) : (
-            <>
+          <>
               <div style={{ marginBottom: 12 }}>
                 <label style={{ display: 'block', fontWeight: 600, marginBottom: 4, color: '#164863', fontSize: '0.9rem' }}>
                   To (Recipient Email) *
@@ -484,7 +472,7 @@ const VendorList = () => {
                 <input
                   type="email"
                   value={recipientEmail}
-                  onChange={(e) => { setRecipientEmail(e.target.value); setConfirmingSend(false); }}
+                  onChange={(e) => setRecipientEmail(e.target.value)}
                   placeholder="name@example.com"
                   style={{ width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
                   autoFocus
@@ -515,23 +503,22 @@ const VendorList = () => {
               <div style={{ fontSize: '0.82rem', color: '#475569', background: '#f1f5f9', padding: '8px 10px', borderRadius: 6, marginBottom: 14, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
                 Attachment: <strong>{attachmentFileName}</strong> ({vendorScopeLabel})
               </div>
-            </>
-          )}
+          </>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
             <button
               type="button"
-              onClick={confirmingSend ? () => setConfirmingSend(false) : closeEmailModal}
+              onClick={closeEmailModal}
               disabled={sendingEmail}
               style={{ padding: '8px 14px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}
             >
-              {confirmingSend ? 'Back' : 'Cancel'}
+              Cancel
             </button>
             <button
               type="submit"
               disabled={sendingEmail}
               style={{ padding: '8px 16px', borderRadius: 6, border: 'none', background: '#1d4ed8', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
             >
-              {sendingEmail ? 'Sending...' : confirmingSend ? 'Yes, Send Email' : 'Send Email'}
+              {sendingEmail ? 'Sending...' : 'Send Email'}
             </button>
           </div>
         </form>
@@ -554,6 +541,7 @@ const VendorList = () => {
         onChange={(e) => setSearchTerm(e.target.value)}
       />
       <Button onClick={handleAddClick}>Add Vendor</Button>
+      <TableScroll>
       <Table>
         <thead>
           <tr>
@@ -593,6 +581,7 @@ const VendorList = () => {
           })}
         </tbody>
       </Table>
+      </TableScroll>
 
       {isEditModalOpen && (
         <ModalOverlay onClick={closeModals}>

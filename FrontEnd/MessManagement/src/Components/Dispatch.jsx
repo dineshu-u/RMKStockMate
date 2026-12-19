@@ -19,11 +19,20 @@ const Container = styled.div`
 `;
 
 const FormContainer = styled.div`
-  margin-bottom: 20px;
+  margin: 0 auto 20px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-left: 450px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+`;
+
+const TableScroll = styled.div`
+  overflow-x: auto;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 20px;
 `;
 
 const Records = styled.div`
@@ -479,6 +488,7 @@ function Dispatch() {
         </Records>
         <AddButton onClick={handleAddRows}>Add</AddButton>
       </FormContainer>
+      <TableScroll>
       <ItemTable>
         <thead>
           <tr>
@@ -606,6 +616,7 @@ function Dispatch() {
           ))}
         </tbody>
       </ItemTable>
+      </TableScroll>
       <SubmitContainer>
         <SubmitButton className="add-button" onClick={handleAddOneRow}>Add</SubmitButton>
         <SubmitButton onClick={handleSubmit}  disabled={loading}>Submit</SubmitButton>

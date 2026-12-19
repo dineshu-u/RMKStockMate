@@ -1,47 +1,95 @@
 import React, { useEffect, useState, useRef } from 'react';
-import styled from 'styled-components';
+import styled, { createGlobalStyle } from 'styled-components';
 import Axios from 'axios';
 import Logo from '../assets/Logo.png';
 import { HashLoader } from 'react-spinners';
 
+// Monthly-ledger numbers arrive from MySQL / JS arithmetic carrying
+// floating-point artifacts (e.g. 12.949999999999996). Quantities render at
+// most 2 decimal places (9 -> "9", 0.5 -> "0.5"); amounts always exactly 2.
+export function formatQty(val) {
+  const n = Number(val);
+  return Number.isFinite(n) ? Number(n.toFixed(2)) : 0;
+}
+
+export function formatAmt(val) {
+  const n = Number(val);
+  return (Number.isFinite(n) ? n : 0).toFixed(2);
+}
+
+// Numeric 2dp rounding for derived sums/products before they feed further
+// math, so artifacts never compound (12.95 + 2 renders as 14.95, not 14.9499...).
+const round2 = (val) => formatQty(val);
+
 const Container = styled.div`
-  @media print {
-    margin: 20px;
-    margin-bottom:
-    h1{
-      font-size:20px;
-    }
-  }
+  height: 100%;
 
   h1 {
     color: #164863;
     text-align: center;
-    
   }
-  height: 100%;
+
+  @media print {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    overflow: visible !important;
+
+    h1 {
+      font-size: 20px;
+    }
+  }
+`;
+
+// @page must be a top-level (unscoped) rule to take effect, hence GlobalStyle.
+const PrintPageStyle = createGlobalStyle`
+  @page { size: A4 landscape; margin: 6mm; }
+`;
+
+const TableContainer = styled.div`
+  width: 100%;
+  overflow-x: auto;
+
+  @media print {
+    overflow: visible !important;
+    width: 100%;
+  }
 `;
 
 const ItemTable = styled.table`
   width: 100%;
   border-collapse: collapse;
   font-family: Arial, sans-serif;
-  table-layout: fixed;
-
 
   th, td {
     border: 1px solid #ddd;
-    padding: 10px;
+    padding: 8px 10px;
     text-align: center;
-    overflow-wrap: break-word;
-    word-break: break-word;
-    font-size: 18px;
+    font-size: 14px;
   }
 
   th {
     background-color: #164863;
     color: white;
-    font-size: 15px;
+    font-size: 13px;
     font-weight: bold;
+  }
+
+  /* Item Name: left-aligned; wraps at word boundaries only, never mid-word. */
+  .item-name {
+    text-align: left;
+    min-width: 140px;
+    max-width: 220px;
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+
+  /* Qty / Amt headers and cells: never wrap mid-number, tabular digits,
+     right-aligned so columns scan cleanly. */
+  th.num, td.num {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
   }
 
   tbody tr {
@@ -78,13 +126,27 @@ const ItemTable = styled.table`
   }
 
   @media print {
+    font-size: 9px;
+    line-height: 1.2;
+
     th, td {
-      font-size: 10px; 
-      padding: 5px;
-     
+      font-size: 9px;
+      line-height: 1.2;
+      padding: 3px 4px;
     }
 
-    
+    th.num, td.num {
+      white-space: nowrap;
+    }
+
+    thead {
+      display: table-header-group;
+    }
+
+    tr {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
   }
 `;
 
@@ -213,17 +275,18 @@ export const MonthlyReport = React.forwardRef(({ fromDate, toDate }, ref) => {
     );
   }
 
-    const purchaseTotal = data.reduce((acc, row) => acc + Number(row.purchaseAmount || 0), 0).toFixed(2);
-  const rmkTotal = data.reduce((acc, row) => acc + (Number(row.RMK || 0) * Number(row.unitPrice || 0)), 0).toFixed(2);
-  const rmdTotal = data.reduce((acc, row) => acc + (Number(row.RMD || 0) * Number(row.unitPrice || 0)), 0).toFixed(2);
-  const rmkcetTotal = data.reduce((acc, row) => acc + (Number(row.RMKCET || 0) * Number(row.unitPrice || 0)), 0).toFixed(2);
-  const schoolTotal = data.reduce((acc, row) => acc + (Number(row.RMKSCHOOL || 0) * Number(row.unitPrice || 0)), 0).toFixed(2);
-  const issueTotalAmount = data.reduce((acc, row) => acc + ((Number(row.RMK || 0) + Number(row.RMD || 0) + Number(row.RMKCET || 0) + Number(row.RMKSCHOOL || 0)) * Number(row.unitPrice || 0)), 0).toFixed(2);
-  const openingStockAmountTotal = data.reduce((acc, row) => acc + Number(row.adjustedOpeningStock || 0), 0).toFixed(2);
-  const totalAmountTotal = data.reduce((acc, row) => acc + (Number(row.purchaseAmount || 0) + Number(row.adjustedOpeningStock || 0)), 0).toFixed(2);
+    const purchaseTotal = round2(data.reduce((acc, row) => acc + Number(row.purchaseAmount || 0), 0));
+  const rmkTotal = round2(data.reduce((acc, row) => acc + (Number(row.RMK || 0) * Number(row.unitPrice || 0)), 0));
+  const rmdTotal = round2(data.reduce((acc, row) => acc + (Number(row.RMD || 0) * Number(row.unitPrice || 0)), 0));
+  const rmkcetTotal = round2(data.reduce((acc, row) => acc + (Number(row.RMKCET || 0) * Number(row.unitPrice || 0)), 0));
+  const schoolTotal = round2(data.reduce((acc, row) => acc + (Number(row.RMKSCHOOL || 0) * Number(row.unitPrice || 0)), 0));
+  const issueTotalAmount = round2(data.reduce((acc, row) => acc + ((Number(row.RMK || 0) + Number(row.RMD || 0) + Number(row.RMKCET || 0) + Number(row.RMKSCHOOL || 0)) * Number(row.unitPrice || 0)), 0));
+  const openingStockAmountTotal = round2(data.reduce((acc, row) => acc + Number(row.adjustedOpeningStock || 0), 0));
+  const totalAmountTotal = round2(data.reduce((acc, row) => acc + (Number(row.purchaseAmount || 0) + Number(row.adjustedOpeningStock || 0)), 0));
 
   return (
     <Container ref={ref} className="print-container">
+      <PrintPageStyle />
       <PrintHeader>
         <div style={{ display: 'flex' }}>
           <img src={Logo} alt="Logo" />
@@ -239,11 +302,12 @@ export const MonthlyReport = React.forwardRef(({ fromDate, toDate }, ref) => {
         <h3>To: {toDate}</h3>
       </DateRange>
       
+      <TableContainer>
       <ItemTable>
         {/* Table headers */}
         <thead>
           <tr>
-            <th>Item Name</th>
+            <th className="item-name">Item Name</th>
             <th colSpan="2">Opening Stock</th>
             <th colSpan="2">Purchase</th>
             <th colSpan="2">Total</th>
@@ -255,25 +319,25 @@ export const MonthlyReport = React.forwardRef(({ fromDate, toDate }, ref) => {
             <th colSpan="2">Closing Stock</th>
           </tr>
           <tr>
-            <th></th>
-            <th>Qty</th>
-            <th>Amt</th>
-            <th>Qty</th>
-            <th>Amount</th>
-            <th>Qty</th>
-            <th>Amt</th>
-            <th>Qty</th>
-            <th>Amt</th>
-            <th>Qty</th>
-            <th>Amt</th>
-            <th>Qty</th>
-            <th>Amt</th>
-            <th>Qty</th>
-            <th>Amt</th>
-            <th>Qty</th>
-            <th>Amt</th>
-            <th>Qty</th>
-            <th>Amt</th>
+            <th className="item-name"></th>
+            <th className="num">Qty</th>
+            <th className="num">Amt</th>
+            <th className="num">Qty</th>
+            <th className="num">Amt</th>
+            <th className="num">Qty</th>
+            <th className="num">Amt</th>
+            <th className="num">Qty</th>
+            <th className="num">Amt</th>
+            <th className="num">Qty</th>
+            <th className="num">Amt</th>
+            <th className="num">Qty</th>
+            <th className="num">Amt</th>
+            <th className="num">Qty</th>
+            <th className="num">Amt</th>
+            <th className="num">Qty</th>
+            <th className="num">Amt</th>
+            <th className="num">Qty</th>
+            <th className="num">Amt</th>
           </tr>
         </thead>
 
@@ -291,65 +355,66 @@ export const MonthlyReport = React.forwardRef(({ fromDate, toDate }, ref) => {
               const school = Number(row.RMKSCHOOL || 0);
               const unitPrice = Number(row.unitPrice || 0);
 
-              const totalQuantity = purchaseQuantity + openingStock;
-              const totalAmount = purchaseAmount + adjustedOpeningStock;
-              const issueQuantity = rmk + rmd + rmkcet + school;
-              const issueAmount = issueQuantity * unitPrice;
-              const closingQuantity = totalQuantity - issueQuantity > 0 ? totalQuantity - issueQuantity : 0;
-              const closingAmount = totalAmount - issueAmount > 0 ? totalAmount - issueAmount : 0;
+              const totalQuantity = round2(purchaseQuantity + openingStock);
+              const totalAmount = round2(purchaseAmount + adjustedOpeningStock);
+              const issueQuantity = round2(rmk + rmd + rmkcet + school);
+              const issueAmount = round2((rmk + rmd + rmkcet + school) * unitPrice);
+              const closingQuantity = round2(Math.max(0, totalQuantity - issueQuantity));
+              const closingAmount = round2(Math.max(0, totalAmount - issueAmount));
 
               return (
                 <tr key={index}>
-                  <td>{row.item}</td>
-                  <td>{openingStock}</td>
-                  <td>{adjustedOpeningStock.toFixed(2)}</td>
-                  <td>{purchaseQuantity}</td>
-                  <td>{purchaseAmount.toFixed(2)}</td>
-                  <td>{totalQuantity}</td>
-                  <td>{totalAmount.toFixed(2)}</td>
-                  <td>{rmk}</td>
-                  <td>{(rmk * unitPrice).toFixed(2)}</td>
-                  <td>{rmd}</td>
-                  <td>{(rmd * unitPrice).toFixed(2)}</td>
-                  <td>{rmkcet}</td>
-                  <td>{(rmkcet * unitPrice).toFixed(2)}</td>
-                  <td>{school}</td>
-                  <td>{(school * unitPrice).toFixed(2)}</td>
-                  <td>{issueQuantity}</td>
-                  <td>{issueAmount.toFixed(2)}</td>
-                  <td>{closingQuantity}</td>
-                  <td>{closingAmount.toFixed(2)}</td>
+                  <td className="item-name">{row.item}</td>
+                  <td className="num">{formatQty(openingStock)}</td>
+                  <td className="num">{formatAmt(adjustedOpeningStock)}</td>
+                  <td className="num">{formatQty(purchaseQuantity)}</td>
+                  <td className="num">{formatAmt(purchaseAmount)}</td>
+                  <td className="num">{formatQty(totalQuantity)}</td>
+                  <td className="num">{formatAmt(totalAmount)}</td>
+                  <td className="num">{formatQty(rmk)}</td>
+                  <td className="num">{formatAmt(rmk * unitPrice)}</td>
+                  <td className="num">{formatQty(rmd)}</td>
+                  <td className="num">{formatAmt(rmd * unitPrice)}</td>
+                  <td className="num">{formatQty(rmkcet)}</td>
+                  <td className="num">{formatAmt(rmkcet * unitPrice)}</td>
+                  <td className="num">{formatQty(school)}</td>
+                  <td className="num">{formatAmt(school * unitPrice)}</td>
+                  <td className="num">{formatQty(issueQuantity)}</td>
+                  <td className="num">{formatAmt(issueAmount)}</td>
+                  <td className="num">{formatQty(closingQuantity)}</td>
+                  <td className="num">{formatAmt(closingAmount)}</td>
                 </tr>
               );
             })
           ) : (
-            <tr><td colSpan="20">No data available</td></tr>
+            <tr><td colSpan="19" className="item-name">No data available</td></tr>
           )}
 
           {/* Totals Row */}
           <tr>
-            <td><strong>Total</strong></td>
-            <td></td>
-            <td><strong>{openingStockAmountTotal}</strong></td>
-            <td></td>
-            <td><strong>{purchaseTotal}</strong></td>
-            <td></td>
-            <td><strong>{totalAmountTotal}</strong></td>
-            <td></td>
-            <td><strong>{rmkTotal}</strong></td>
-            <td></td>
-            <td><strong>{rmdTotal}</strong></td>
-            <td></td>
-            <td><strong>{rmkcetTotal}</strong></td>
-            <td></td>
-            <td><strong>{schoolTotal}</strong></td>
-            <td></td>
-            <td><strong>{issueTotalAmount}</strong></td>
-            <td></td>
-            <td><strong>{(Number(totalAmountTotal) - Number(issueTotalAmount)).toFixed(2)}</strong></td>
+            <td className="item-name"><strong>Total</strong></td>
+            <td className="num"></td>
+            <td className="num"><strong>{formatAmt(openingStockAmountTotal)}</strong></td>
+            <td className="num"></td>
+            <td className="num"><strong>{formatAmt(purchaseTotal)}</strong></td>
+            <td className="num"></td>
+            <td className="num"><strong>{formatAmt(totalAmountTotal)}</strong></td>
+            <td className="num"></td>
+            <td className="num"><strong>{formatAmt(rmkTotal)}</strong></td>
+            <td className="num"></td>
+            <td className="num"><strong>{formatAmt(rmdTotal)}</strong></td>
+            <td className="num"></td>
+            <td className="num"><strong>{formatAmt(rmkcetTotal)}</strong></td>
+            <td className="num"></td>
+            <td className="num"><strong>{formatAmt(schoolTotal)}</strong></td>
+            <td className="num"></td>
+            <td className="num"><strong>{formatAmt(issueTotalAmount)}</strong></td>
+            <td className="num"></td>
+            <td className="num"><strong>{formatAmt(Number(totalAmountTotal) - Number(issueTotalAmount))}</strong></td>
           </tr>
         </tbody>
       </ItemTable>
+      </TableContainer>
 
       
 
