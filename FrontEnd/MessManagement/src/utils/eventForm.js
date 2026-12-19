@@ -63,6 +63,7 @@ export const createItemRow = () => ({
 export const createMealSection = () => ({
   uid: nextUid(),
   mealType: '',
+  meal_time: '',
   items: [createItemRow()],
 });
 
@@ -389,6 +390,7 @@ export const buildEventPayload = ({ eventName, institution, eventDate, noOfPeopl
     no_of_people: String(noOfPeople ?? '').trim(),
     meal_details: (mealSections ?? []).map((section) => ({
       mealType: section.mealType,
+      meal_time: String(section.meal_time || '').trim(),
       items: (section.items ?? []).map((item) => ({
         // Links the meal item to its event_items record; the display name is
         // sent alongside it so the stored record stays readable on its own.

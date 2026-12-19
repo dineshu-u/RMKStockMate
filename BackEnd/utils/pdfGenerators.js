@@ -1849,9 +1849,20 @@ async function generateEventMenuPDF(ev) {
     }
 
     // Meal banner
+    const formattedMealTime = (() => {
+      const raw = String(meal.meal_time || '').trim();
+      if (!raw) return '';
+      const m = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+      if (!m) return raw;
+      const h = Number(m[1]);
+      const suffix = h >= 12 ? 'PM' : 'AM';
+      const h12 = h % 12 === 0 ? 12 : h % 12;
+      return `${h12}:${m[2]} ${suffix}`;
+    })();
+    const mealHeading = formattedMealTime ? `${meal.mealType || 'Meal'}  |  ${formattedMealTime}` : (meal.mealType || 'Meal');
     doc.rect(MARGIN, y, usableW, 24).fill('#164863');
     doc.font('Helvetica-Bold').fontSize(11).fillColor('#ffffff')
-      .text(meal.mealType || 'Meal', MARGIN + 10, y + 6, { width: usableW - 20, lineBreak: false });
+      .text(mealHeading, MARGIN + 10, y + 6, { width: usableW - 20, lineBreak: false });
     y += 24;
 
     const colW = usableW / activeCols.length;

@@ -434,6 +434,11 @@ const AddEvent = () => {
             uid: `edit-meal-${idx}`,
             id: `edit-meal-${idx}`,
             mealType: m.mealType || 'Breakfast',
+            meal_time: (() => {
+              const raw = String(m.meal_time || '').trim();
+              const match = raw.match(/^(\d{1,2}:\d{2})(?::\d{2})?$/);
+              return match ? match[1].padStart(5, '0') : raw;
+            })(),
             items: (Array.isArray(m.items) ? m.items : []).map((it, iIdx) => ({
               uid: `edit-item-${idx}-${iIdx}`,
               id: `edit-item-${idx}-${iIdx}`,
@@ -908,6 +913,29 @@ const AddEvent = () => {
                     <ItemError
                       id={`meal-type-error-${mealSection.uid}`}
                       message={mealErrors?.mealType}
+                    />
+                  </FormGroup>
+
+                  <FormGroup style={{ flex: '0 0 auto', width: 160, alignSelf: 'flex-end' }}>
+                    <Label htmlFor={`meal-time-${mealSection.uid}`}>Meal Time</Label>
+                    <input
+                      id={`meal-time-${mealSection.uid}`}
+                      type="time"
+                      value={mealSection.meal_time || ''}
+                      onChange={(e) =>
+                        setMealSections((prev) =>
+                          updateMeal(prev, mealSection.uid, { meal_time: e.target.value })
+                        )
+                      }
+                      style={{
+                        height: 40,
+                        width: 160,
+                        padding: '8px 12px',
+                        borderRadius: 6,
+                        border: '1px solid #cbd5e1',
+                        fontSize: '0.95rem',
+                        boxSizing: 'border-box',
+                      }}
                     />
                   </FormGroup>
 

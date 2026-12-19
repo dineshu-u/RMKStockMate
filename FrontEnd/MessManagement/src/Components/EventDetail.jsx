@@ -636,6 +636,28 @@ const EventDetail = () => {
                 <MealHeader>
                   <FaUtensils className="meal-header-icon" />
                   <span>{meal.mealType || 'Meal'}</span>
+                  {meal.meal_time && (
+                    <span
+                      style={{
+                        marginLeft: 10,
+                        fontSize: '0.8rem',
+                        fontWeight: 600,
+                        background: 'rgba(255,255,255,0.2)',
+                        padding: '2px 9px',
+                        borderRadius: 999,
+                      }}
+                    >
+                      {(() => {
+                        const raw = String(meal.meal_time || '').trim();
+                        const m = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+                        if (!m) return raw;
+                        const h = Number(m[1]);
+                        const suffix = h >= 12 ? 'PM' : 'AM';
+                        const h12 = h % 12 === 0 ? 12 : h % 12;
+                        return `${h12}:${m[2]} ${suffix}`;
+                      })()}
+                    </span>
+                  )}
                 </MealHeader>
                 <div style={{ display: 'grid', gridTemplateColumns: `repeat(${activeColumns.length}, 1fr)`, gap: '12px', padding: '12px 16px' }}>
                   {activeColumns.map((col) => (
