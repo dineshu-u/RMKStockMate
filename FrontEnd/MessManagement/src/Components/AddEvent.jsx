@@ -916,27 +916,110 @@ const AddEvent = () => {
                     />
                   </FormGroup>
 
-                  <FormGroup style={{ flex: '0 0 auto', width: 160, alignSelf: 'flex-end' }}>
-                    <Label htmlFor={`meal-time-${mealSection.uid}`}>Meal Time</Label>
-                    <input
-                      id={`meal-time-${mealSection.uid}`}
-                      type="time"
-                      value={mealSection.meal_time || ''}
-                      onChange={(e) =>
-                        setMealSections((prev) =>
-                          updateMeal(prev, mealSection.uid, { meal_time: e.target.value })
-                        )
+                  <FormGroup style={{ flex: '0 0 auto', alignSelf: 'flex-end' }}>
+                    <Label htmlFor={`meal-time-hh-${mealSection.uid}`}>Meal Time</Label>
+                    {(() => {
+                      const raw = String(mealSection.meal_time || '').trim();
+                      let hr = '';
+                      let min = '';
+                      let period = 'AM';
+                      const m24 = raw.match(/^(\d{1,2}):(\d{0,2})(?::\d{2})?$/);
+                      const m12 = raw.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+                      if (m12) {
+                        hr = String(Number(m12[1]));
+                        min = m12[2];
+                        period = m12[3].toUpperCase();
+                      } else if (m24) {
+                        const hNum = Number(m24[1]);
+                        period = hNum >= 12 ? 'PM' : 'AM';
+                        const h12 = hNum % 12 === 0 ? 12 : hNum % 12;
+                        hr = m24[1] === '' ? '' : String(h12);
+                        min = m24[2];
                       }
-                      style={{
+                      const serialize = (nextHr, nextMin, nextPeriod) => {
+                        const hClean = String(nextHr || '').replace(/\D/g, '');
+                        const mClean = String(nextMin || '').replace(/\D/g, '');
+                        if (!hClean && !mClean) return '';
+                        const hNum = Number(hClean);
+                        if (!hClean || hNum < 1 || hNum > 12 || mClean.length !== 2 || Number(mClean) > 59) {
+                          return `${hClean}:${mClean}`;
+                        }
+                        let h24 = hNum % 12;
+                        if (nextPeriod === 'PM') h24 += 12;
+                        return `${String(h24).padStart(2, '0')}:${mClean}`;
+                      };
+                      const fieldStyle = {
                         height: 40,
-                        width: 160,
-                        padding: '8px 12px',
+                        padding: '6px 6px',
                         borderRadius: 6,
                         border: '1px solid #cbd5e1',
-                        fontSize: '0.95rem',
+                        fontSize: '0.92rem',
+                        backgroundColor: '#fff',
                         boxSizing: 'border-box',
-                      }}
-                    />
+                        textAlign: 'center',
+                      };
+                      return (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <input
+                            id={`meal-time-hh-${mealSection.uid}`}
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={2}
+                            placeholder="HH"
+                            value={hr}
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                              setMealSections((prev) =>
+                                updateMeal(prev, mealSection.uid, {
+                                  meal_time: serialize(digits, min, period),
+                                })
+                              );
+                            }}
+                            style={{ ...fieldStyle, width: 48 }}
+                          />
+                          <span style={{ fontWeight: 700, color: '#334155' }}>:</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={2}
+                            placeholder="MM"
+                            value={min}
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                              setMealSections((prev) =>
+                                updateMeal(prev, mealSection.uid, {
+                                  meal_time: serialize(hr, digits, period),
+                                })
+                              );
+                            }}
+                            onBlur={(e) => {
+                              const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                              const padded = digits.length === 1 ? `0${digits}` : digits;
+                              setMealSections((prev) =>
+                                updateMeal(prev, mealSection.uid, {
+                                  meal_time: serialize(hr, padded, period),
+                                })
+                              );
+                            }}
+                            style={{ ...fieldStyle, width: 48 }}
+                          />
+                          <select
+                            value={period}
+                            onChange={(e) =>
+                              setMealSections((prev) =>
+                                updateMeal(prev, mealSection.uid, {
+                                  meal_time: serialize(hr, min, e.target.value),
+                                })
+                              )
+                            }
+                            style={{ ...fieldStyle, width: 64, textAlign: 'left', padding: '6px 8px' }}
+                          >
+                            <option value="AM">AM</option>
+                            <option value="PM">PM</option>
+                          </select>
+                        </div>
+                      );
+                    })()}
                   </FormGroup>
 
                   <Button
