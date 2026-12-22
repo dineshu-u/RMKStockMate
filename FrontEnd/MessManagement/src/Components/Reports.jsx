@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import AppDatePicker from './AppDatePicker';
 import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -211,13 +211,13 @@ const SingleDateReportCard = ({ title, route, buttonText = "Fetch Report" }) => 
       <DatePickerContainer>
         <LocalizationProvider dateAdapter={AdapterDayjs}>
           <PeriodPickersRow>
-            <DatePicker
+            <AppDatePicker
               label="From Date"
               value={fromDate}
               onChange={(newValue) => setFromDate(newValue)}
               format="YYYY-MM-DD"
             />
-            <DatePicker
+            <AppDatePicker
               label="To Date"
               value={toDate}
               onChange={(newValue) => setToDate(newValue)}
@@ -283,13 +283,13 @@ const DualDateComparisonCard = ({ title, route, buttonText = "Compare Periods" }
           <PeriodBox>
             <h4>Period 1 (Older Period)</h4>
             <PeriodPickersRow>
-              <DatePicker
+              <AppDatePicker
                 label="Period 1 From"
                 value={fromDate1}
                 onChange={(newValue) => setFromDate1(newValue)}
                 format="YYYY-MM-DD"
               />
-              <DatePicker
+              <AppDatePicker
                 label="Period 1 To"
                 value={toDate1}
                 onChange={(newValue) => setToDate1(newValue)}
@@ -301,13 +301,13 @@ const DualDateComparisonCard = ({ title, route, buttonText = "Compare Periods" }
           <PeriodBox>
             <h4>Period 2 (Newer Period)</h4>
             <PeriodPickersRow>
-              <DatePicker
+              <AppDatePicker
                 label="Period 2 From"
                 value={fromDate2}
                 onChange={(newValue) => setFromDate2(newValue)}
                 format="YYYY-MM-DD"
               />
-              <DatePicker
+              <AppDatePicker
                 label="Period 2 To"
                 value={toDate2}
                 onChange={(newValue) => setToDate2(newValue)}

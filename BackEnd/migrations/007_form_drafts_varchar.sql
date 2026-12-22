@@ -1,0 +1,2 @@
+ALTER TABLE form_drafts
+MODIFY COLUMN form_type VARCHAR(50) NOT NULL;

@@ -8,7 +8,7 @@ import axios from 'axios';
 import SavedEmailPicker from './SavedEmailPicker';
 import dayjs from 'dayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import AppDatePicker from './AppDatePicker';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { HashLoader } from 'react-spinners';
 import { ToastContainer, toast } from 'react-toastify';
@@ -919,7 +919,7 @@ const PrintAttendanceReport = () => {
           <LocalizationProvider dateAdapter={AdapterDayjs}>
             {view === 'daily' ? (
               <>
-                <DatePicker
+                <AppDatePicker
                   label="Attendance Date"
                   value={date}
                   onChange={nv => setDate(nv)}
@@ -932,14 +932,14 @@ const PrintAttendanceReport = () => {
               </>
             ) : (
               <>
-                <DatePicker
+                <AppDatePicker
                   label="From Date"
                   value={fromDate}
                   onChange={nv => setFromDate(nv)}
                   format="YYYY-MM-DD"
                   slotProps={{ textField: { size: 'small' } }}
                 />
-                <DatePicker
+                <AppDatePicker
                   label="To Date"
                   value={toDate}
                   onChange={nv => setToDate(nv)}

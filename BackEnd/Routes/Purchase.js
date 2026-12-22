@@ -91,4 +91,126 @@ router.get('/getItems', async (req, res) => {
   
   
     
+  // GET /purchase/recent?limit=30&search=&date=
+  router.get('/recent', async (req, res) => {
+    try {
+      const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 200);
+      const search = String(req.query.search || '').trim();
+      const date = String(req.query.date || '').trim();
+      const where = [];
+      const params = [];
+      if (search) {
+        where.push('(item LIKE ? OR category LIKE ?)');
+        params.push(`%${search}%`, `%${search}%`);
+      }
+      if (date) {
+        where.push("DATE_FORMAT(date, '%Y-%m-%d') = ?");
+        params.push(date);
+      }
+      const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+      const [rows] = await db.promise().query(
+        `SELECT id, item, category, quantity, amountkg, amount, DATE_FORMAT(date, '%Y-%m-%d') AS date
+         FROM purchase ${whereSql}
+         ORDER BY date DESC, id DESC
+         LIMIT ?`,
+        [...params, limit]
+      );
+      res.json(rows);
+    } catch (error) {
+      console.error('Error fetching recent purchases:', error);
+      res.status(500).json({ message: 'Failed to fetch recent purchases.' });
+    }
+  });
+
+  // PUT /purchase/:id (transactional stock update)
+  router.put('/:id', async (req, res) => {
+    const { item, category, quantity, amountkg, amount, date } = req.body || {};
+    const newQty = Number(quantity);
+    const newAmtKg = Number(amountkg ?? 0);
+    const newAmt = Number(amount ?? newQty * newAmtKg);
+    if (!item || !date || !Number.isFinite(newQty) || newQty < 0) {
+      return res.status(400).json({ message: 'Valid item, date, and non-negative quantity are required.' });
+    }
+
+    const conn = db.promise();
+    try {
+      await conn.query('START TRANSACTION');
+      const [oldRows] = await conn.query('SELECT * FROM purchase WHERE id = ? FOR UPDATE', [req.params.id]);
+      if (!oldRows.length) {
+        await conn.query('ROLLBACK');
+        return res.status(404).json({ message: 'Purchase record not found.' });
+      }
+      const oldRow = oldRows[0];
+      const oldItem = oldRow.item;
+      const oldQty = Number(oldRow.quantity || 0);
+
+      if (oldItem === item) {
+        const delta = newQty - oldQty;
+        if (delta < 0) {
+          const [upd] = await conn.query(
+            'UPDATE current SET quantity = quantity - ? WHERE item = ? AND quantity >= ?',
+            [Math.abs(delta), item, Math.abs(delta)]
+          );
+          if (upd.affectedRows === 0) {
+            await conn.query('ROLLBACK');
+            return res.status(400).json({ message: 'Cannot reduce purchase: stock already dispatched.' });
+          }
+        } else if (delta > 0) {
+          await conn.query('UPDATE current SET quantity = quantity + ? WHERE item = ?', [delta, item]);
+        }
+      } else {
+        const [subOld] = await conn.query(
+          'UPDATE current SET quantity = quantity - ? WHERE item = ? AND quantity >= ?',
+          [oldQty, oldItem, oldQty]
+        );
+        if (subOld.affectedRows === 0) {
+          await conn.query('ROLLBACK');
+          return res.status(400).json({ message: 'Cannot change item: original purchase stock already dispatched.' });
+        }
+        await conn.query('UPDATE current SET quantity = quantity + ? WHERE item = ?', [newQty, item]);
+      }
+
+      await conn.query(
+        'UPDATE purchase SET item = ?, category = ?, quantity = ?, amountkg = ?, amount = ?, date = ? WHERE id = ?',
+        [item, category || oldRow.category, newQty, newAmtKg, newAmt, date, req.params.id]
+      );
+      await conn.query('COMMIT');
+      res.json({ message: 'Purchase updated successfully.' });
+    } catch (error) {
+      await conn.query('ROLLBACK');
+      console.error('Error updating purchase:', error);
+      res.status(500).json({ message: 'Failed to update purchase.' });
+    }
+  });
+
+  // DELETE /purchase/:id (transactional stock rollback)
+  router.delete('/:id', async (req, res) => {
+    const conn = db.promise();
+    try {
+      await conn.query('START TRANSACTION');
+      const [oldRows] = await conn.query('SELECT * FROM purchase WHERE id = ? FOR UPDATE', [req.params.id]);
+      if (!oldRows.length) {
+        await conn.query('ROLLBACK');
+        return res.status(404).json({ message: 'Purchase record not found.' });
+      }
+      const oldRow = oldRows[0];
+      const oldQty = Number(oldRow.quantity || 0);
+      const [sub] = await conn.query(
+        'UPDATE current SET quantity = quantity - ? WHERE item = ? AND quantity >= ?',
+        [oldQty, oldRow.item, oldQty]
+      );
+      if (sub.affectedRows === 0) {
+        await conn.query('ROLLBACK');
+        return res.status(400).json({ message: 'Cannot delete purchase: stock already dispatched.' });
+      }
+      await conn.query('DELETE FROM purchase WHERE id = ?', [req.params.id]);
+      await conn.query('COMMIT');
+      res.json({ message: 'Purchase deleted successfully.' });
+    } catch (error) {
+      await conn.query('ROLLBACK');
+      console.error('Error deleting purchase:', error);
+      res.status(500).json({ message: 'Failed to delete purchase.' });
+    }
+  });
+
   module.exports=router;

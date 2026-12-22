@@ -20,7 +20,18 @@ function DashBoard() {
     const weeklyTotal = Array.isArray(lineChartData)
         ? lineChartData.reduce((sum, row) => sum + Number(row?.count ?? 0), 0)
         : 0;
-    const DONUT_COLORS = ['#0f4c6c', '#15803d', '#d97706', '#7c3aed', '#dc2626', '#0284c7', '#4f46e5', '#059669'];
+    const DONUT_COLORS = [
+        '#0f4c6c', // Deep Navy
+        '#15803d', // Dark Forest Green
+        '#b91c1c', // Deep Crimson
+        '#b45309', // Dark Amber / Ochre
+        '#6d28d9', // Deep Royal Purple
+        '#0e7490', // Dark Teal
+        '#be123c', // Deep Rose
+        '#4338ca', // Deep Indigo
+        '#4d7c0f', // Dark Olive
+        '#374151', // Charcoal Slate (good for "Other")
+    ];
     const renderPrintDonut = (data, emptyLabel, { groupSmall = false } = {}) => {
         const list = Array.isArray(data)
             ? data.filter((d) => Number(d?.value) > 0).sort((a, b) => Number(b.value) - Number(a.value))
@@ -34,7 +45,7 @@ function DashBoard() {
                 </div>
             );
         }
-        const OTHER_COLOR = '#64748b';
+        const OTHER_COLOR = '#374151';
         let pieData = list;
         const groupedNames = new Set();
         if (groupSmall && list.length > 5) {
@@ -325,7 +336,7 @@ function DashBoard() {
                                                 {weeklyCategoryData.map((_, i) => (
                                                     <Cell
                                                         key={i}
-                                                        fill={['#0f4c6c', '#15803d', '#d97706', '#7c3aed', '#dc2626', '#0284c7', '#4f46e5', '#059669'][i % 8]}
+                                                        fill={DONUT_COLORS[i % DONUT_COLORS.length]}
                                                     />
                                                 ))}
                                             </Pie>
@@ -349,7 +360,7 @@ function DashBoard() {
                                             return (
                                                 <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                                                     <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                                                        <span style={{ width: 8, height: 8, borderRadius: 2, background: ['#0f4c6c', '#15803d', '#d97706', '#7c3aed', '#dc2626', '#0284c7', '#4f46e5', '#059669'][i % 8], display: 'inline-block' }} />
+                                                        <span style={{ width: 8, height: 8, borderRadius: 2, background: DONUT_COLORS[i % DONUT_COLORS.length], display: 'inline-block' }} />
                                                         {c.name}
                                                     </span>
                                                     <strong style={{ whiteSpace: 'nowrap' }}>₹{Number(c.value).toLocaleString('en-IN')} ({pct}%)</strong>

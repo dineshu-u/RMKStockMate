@@ -19,6 +19,7 @@ const Itemwise = require('./Routes/ItemWise');
 const Event = require('./Routes/event');
 const attendanceRtr = require('./Routes/Attendance');
 const eventItemsRtr = require('./Routes/eventItems');
+const draftsRtr = require('./Routes/drafts');
 const agentRtr = require('./Routes/Agent');
 const emailsRtr = require('./Routes/Emails');
 const { requireAuth } = require('./middleware/auth');
@@ -44,6 +45,7 @@ app.use('/event', requireAuth, Event);
 app.use('/graph', requireAuth, graphItem);
 app.use('/attendance', requireAuth, attendanceRtr);
 app.use('/eventItems', requireAuth, eventItemsRtr);
+app.use('/drafts', requireAuth, draftsRtr);
 app.use('/ai', requireAuth, agentRtr);
 app.use('/emails', requireAuth, emailsRtr);
 // Note: vendor routes live under /event/vendors (protected above).

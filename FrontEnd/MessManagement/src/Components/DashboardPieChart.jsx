@@ -287,7 +287,8 @@ const DashboardPieChart = ({ data = [], emptyLabel = 'No expenses recorded yet',
               strokeWidth={1}
               labelLine={false}
               label={renderCustomizedLabel}
-              animationDuration={1400}
+              animationBegin={0}
+              animationDuration={200}
               onMouseEnter={(_, index) => setActiveIndex(index)}
               onMouseLeave={() => setActiveIndex(null)}
             >

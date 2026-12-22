@@ -4,7 +4,7 @@ import axios from 'axios';
 import Logo from '../assets/Logo.png';
 import { HashLoader } from 'react-spinners';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import AppDatePicker from './AppDatePicker';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { Autocomplete, TextField } from '@mui/material';
 import { useLocation } from 'react-router-dom';
@@ -902,7 +902,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                 <h4>Period 1 (Older Period)</h4>
                 <DateFieldRow>
                   <span>From:</span>
-                  <DatePicker
+                  <AppDatePicker
                     value={f1}
                     onChange={(nv) => setF1(nv)}
                     format="YYYY-MM-DD"
@@ -911,7 +911,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                 </DateFieldRow>
                 <DateFieldRow>
                   <span>To:</span>
-                  <DatePicker
+                  <AppDatePicker
                     value={t1}
                     onChange={(nv) => setT1(nv)}
                     format="YYYY-MM-DD"
@@ -924,7 +924,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                 <h4>Period 2 (Newer Period)</h4>
                 <DateFieldRow>
                   <span>From:</span>
-                  <DatePicker
+                  <AppDatePicker
                     value={f2}
                     onChange={(nv) => setF2(nv)}
                     format="YYYY-MM-DD"
@@ -933,7 +933,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
                 </DateFieldRow>
                 <DateFieldRow>
                   <span>To:</span>
-                  <DatePicker
+                  <AppDatePicker
                     value={t2}
                     onChange={(nv) => setT2(nv)}
                     format="YYYY-MM-DD"

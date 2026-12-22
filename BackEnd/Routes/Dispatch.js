@@ -92,4 +92,131 @@ router.post('/updateDispatch', async (req, res) => {
 
 
 
+// GET /dispatch/recent?limit=30&search=&date=
+router.get('/recent', async (req, res) => {
+  try {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 200);
+    const search = String(req.query.search || '').trim();
+    const date = String(req.query.date || '').trim();
+    const where = [];
+    const params = [];
+    if (search) {
+      where.push('(item LIKE ? OR category LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`);
+    }
+    if (date) {
+      where.push("DATE_FORMAT(date, '%Y-%m-%d') = ?");
+      params.push(date);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const [rows] = await db.promise().query(
+      `SELECT id, item, RMK, RMD, RMKCET, RMKSCHOOL,
+              (COALESCE(RMK,0) + COALESCE(RMD,0) + COALESCE(RMKCET,0) + COALESCE(RMKSCHOOL,0)) AS quantity,
+              category, DATE_FORMAT(date, '%Y-%m-%d') AS date
+       FROM dispatch1 ${whereSql}
+       ORDER BY date DESC, id DESC
+       LIMIT ?`,
+      [...params, limit]
+    );
+    res.json(rows);
+  } catch (error) {
+    console.error('Error fetching recent dispatches:', error);
+    res.status(500).json({ message: 'Failed to fetch recent dispatches.' });
+  }
+});
+
+// PUT /dispatch/:id (transactional stock update on dispatch1)
+router.put('/:id', async (req, res) => {
+  const { item, RMK = 0, RMD = 0, RMKCET = 0, RMKSCHOOL = 0, category, date } = req.body || {};
+  const nRMK = Number(RMK || 0);
+  const nRMD = Number(RMD || 0);
+  const nRMKCET = Number(RMKCET || 0);
+  const nSchool = Number(RMKSCHOOL || 0);
+  const newQty = nRMK + nRMD + nRMKCET + nSchool;
+  if (!item || !date || !Number.isFinite(newQty) || newQty < 0) {
+    return res.status(400).json({ message: 'Valid item, date, and non-negative total quantity are required.' });
+  }
+
+  const conn = db.promise();
+  try {
+    await conn.query('START TRANSACTION');
+    const [oldRows] = await conn.query('SELECT * FROM dispatch1 WHERE id = ? FOR UPDATE', [req.params.id]);
+    if (!oldRows.length) {
+      await conn.query('ROLLBACK');
+      return res.status(404).json({ message: 'Dispatch record not found.' });
+    }
+    const oldRow = oldRows[0];
+    const oldItem = oldRow.item;
+    const oldQty =
+      Number(oldRow.RMK || 0) +
+      Number(oldRow.RMD || 0) +
+      Number(oldRow.RMKCET || 0) +
+      Number(oldRow.RMKSCHOOL || 0);
+
+    if (oldItem === item) {
+      const delta = newQty - oldQty;
+      if (delta > 0) {
+        const [upd] = await conn.query(
+          'UPDATE current SET quantity = quantity - ? WHERE item = ? AND quantity >= ?',
+          [delta, item, delta]
+        );
+        if (upd.affectedRows === 0) {
+          await conn.query('ROLLBACK');
+          return res.status(400).json({ message: 'Insufficient stock for this dispatch increase.' });
+        }
+      } else if (delta < 0) {
+        await conn.query('UPDATE current SET quantity = quantity + ? WHERE item = ?', [Math.abs(delta), item]);
+      }
+    } else {
+      await conn.query('UPDATE current SET quantity = quantity + ? WHERE item = ?', [oldQty, oldItem]);
+      const [subNew] = await conn.query(
+        'UPDATE current SET quantity = quantity - ? WHERE item = ? AND quantity >= ?',
+        [newQty, item, newQty]
+      );
+      if (subNew.affectedRows === 0) {
+        await conn.query('ROLLBACK');
+        return res.status(400).json({ message: 'Insufficient stock for the newly selected item.' });
+      }
+    }
+
+    await conn.query(
+      'UPDATE dispatch1 SET item = ?, RMK = ?, RMD = ?, RMKCET = ?, RMKSCHOOL = ?, category = ?, date = ? WHERE id = ?',
+      [item, nRMK, nRMD, nRMKCET, nSchool, category || oldRow.category, date, req.params.id]
+    );
+    await conn.query('COMMIT');
+    res.json({ message: 'Dispatch updated successfully.' });
+  } catch (error) {
+    await conn.query('ROLLBACK');
+    console.error('Error updating dispatch:', error);
+    res.status(500).json({ message: 'Failed to update dispatch.' });
+  }
+});
+
+// DELETE /dispatch/:id (transactional stock refund on dispatch1)
+router.delete('/:id', async (req, res) => {
+  const conn = db.promise();
+  try {
+    await conn.query('START TRANSACTION');
+    const [oldRows] = await conn.query('SELECT * FROM dispatch1 WHERE id = ? FOR UPDATE', [req.params.id]);
+    if (!oldRows.length) {
+      await conn.query('ROLLBACK');
+      return res.status(404).json({ message: 'Dispatch record not found.' });
+    }
+    const oldRow = oldRows[0];
+    const oldQty =
+      Number(oldRow.RMK || 0) +
+      Number(oldRow.RMD || 0) +
+      Number(oldRow.RMKCET || 0) +
+      Number(oldRow.RMKSCHOOL || 0);
+    await conn.query('UPDATE current SET quantity = quantity + ? WHERE item = ?', [oldQty, oldRow.item]);
+    await conn.query('DELETE FROM dispatch1 WHERE id = ?', [req.params.id]);
+    await conn.query('COMMIT');
+    res.json({ message: 'Dispatch deleted successfully.' });
+  } catch (error) {
+    await conn.query('ROLLBACK');
+    console.error('Error deleting dispatch:', error);
+    res.status(500).json({ message: 'Failed to delete dispatch.' });
+  }
+});
+
 module.exports = router;

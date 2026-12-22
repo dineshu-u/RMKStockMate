@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import AppDatePicker from './AppDatePicker';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import axios from 'axios';
 import dayjs from 'dayjs';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
+import { getDraft, saveDraft, deleteDraft } from '../utils/drafts';
 import { FaExclamationCircle, FaPlus, FaTrash, FaTimes } from 'react-icons/fa';
 import SearchableSelect from './SearchableSelect';
 import {
@@ -464,6 +465,64 @@ const AddEvent = () => {
 
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [draftBanner, setDraftBanner] = useState('');
+  const [savingDraft, setSavingDraft] = useState(false);
+  const draftKey = isEditMode ? `edit_event_${editEventId}` : 'add_event';
+
+  useEffect(() => {
+    getDraft(draftKey)
+      .then((res) => {
+        if (res?.exists && res.payload) {
+          const p = res.payload;
+          if (p.eventName !== undefined) setEventName(p.eventName);
+          if (Array.isArray(p.institution)) setInstitution(p.institution);
+          if (p.eventDate) setEventDate(dayjs(p.eventDate));
+          if (p.noOfPeople !== undefined) setNoOfPeople(p.noOfPeople);
+          if (Array.isArray(p.mealSections) && p.mealSections.length > 0) setMealSections(p.mealSections);
+          setDraftBanner(res.updated_at ? new Date(res.updated_at).toLocaleString() : 'earlier');
+        }
+      })
+      .catch(() => {});
+  }, [draftKey]);
+
+  const handleSaveDraft = async () => {
+    setSavingDraft(true);
+    try {
+      await saveDraft(draftKey, {
+        eventName,
+        institution,
+        eventDate: eventDate && eventDate.format ? eventDate.format('YYYY-MM-DD') : null,
+        noOfPeople,
+        mealSections,
+      });
+      toast.success('Draft saved');
+    } catch {
+      toast.error('Could not save draft');
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleDiscardDraft = async () => {
+    try {
+      await deleteDraft(draftKey);
+      setDraftBanner('');
+      if (isEditMode) {
+        const res = await axios.get(`${API_URL}/event/eventdetail?eventId=${editEventId}`);
+        const ev = res.data;
+        if (ev) {
+          setEventName(ev.event_name || '');
+          setNoOfPeople(ev.no_of_people ? String(ev.no_of_people) : '');
+          setEventDate(ev.event_date ? dayjs(String(ev.event_date).slice(0, 10)) : null);
+        }
+      } else {
+        resetForm();
+      }
+      toast.info('Draft discarded');
+    } catch {
+      toast.error('Could not discard draft');
+    }
+  };
 
   // Institutions: loaded from the existing attendance config endpoint (the app's
   // single source of institution names), with the approved list as fallback.
@@ -739,11 +798,15 @@ const AddEvent = () => {
       try {
         if (isEditMode) {
           await axios.put(`${API_URL}/event/${editEventId}`, payload);
+          deleteDraft(draftKey).catch(() => {});
+          setDraftBanner('');
           toast.success('Event updated successfully.');
           navigate(`/dashboard/eventlist/${editEventId}`);
         } else {
           await axios.post(`${API_URL}/event/addevent`, payload);
           toast.success('Event added successfully.');
+          deleteDraft('add_event').catch(() => {});
+          setDraftBanner('');
           window.scrollTo({ top: 0, behavior: 'smooth' });
           resetForm();
         }
@@ -804,7 +867,7 @@ const AddEvent = () => {
 
             <FormGroup>
               <Label htmlFor="event-date">Event Date *</Label>
-              <DatePicker
+              <AppDatePicker
                 value={eventDate}
                 onChange={(newValue) =>
                   setEventDate(newValue && dayjs(newValue).isValid() ? newValue : null)
@@ -1135,11 +1198,42 @@ const AddEvent = () => {
           </GhostButton>
         </Section>
 
-        <Actions>
-          <SubmitButton type="submit" disabled={submitting || itemsLoading}>
+        <Actions style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={handleSaveDraft}
+            disabled={savingDraft || submitting}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              height: 44,
+              padding: '0 24px',
+              backgroundColor: '#475569',
+              color: '#fff',
+              border: 'none',
+              borderRadius: 6,
+              fontSize: '0.95rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              margin: 0,
+              boxSizing: 'border-box',
+            }}
+          >
+            {savingDraft ? 'Saving...' : 'Save Draft'}
+          </button>
+          <SubmitButton type="submit" disabled={submitting || itemsLoading} style={{ height: 44, margin: 0, boxSizing: 'border-box' }}>
             {submitting ? 'Saving…' : 'Submit'}
           </SubmitButton>
         </Actions>
+        {draftBanner && (
+          <div style={{ marginTop: 12, padding: '8px 14px', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.88rem', color: '#0c4a6e' }}>
+            <span>Saved draft restored (last saved {draftBanner})</span>
+            <button type="button" onClick={handleDiscardDraft} style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 10px', cursor: 'pointer', fontWeight: 600 }}>
+              Discard Draft
+            </button>
+          </div>
+        )}
       </Form>
 
       {addItemDraft && (

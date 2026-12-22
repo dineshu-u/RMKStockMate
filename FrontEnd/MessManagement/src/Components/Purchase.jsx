@@ -3,11 +3,13 @@ import styled from 'styled-components';
 import { DemoContainer } from '@mui/x-date-pickers/internals/demo';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import AppDatePicker from './AppDatePicker';
 import axios from 'axios';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { HashLoader } from 'react-spinners';
+import { getDraft, saveDraft, deleteDraft } from '../utils/drafts';
+import RecentHistoryCard from './RecentHistoryCard';
 import { Autocomplete, TextField } from '@mui/material';
 import { itemFilterOptions } from '../utils/itemSearch';
 import dayjs from 'dayjs';
@@ -233,6 +235,53 @@ const Purchase = () => {
   const [date, setDate] = useState(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+  const [draftBanner, setDraftBanner] = useState('');
+  const [savingDraft, setSavingDraft] = useState(false);
+
+  useEffect(() => {
+    getDraft('purchase')
+      .then((res) => {
+        if (res?.exists && res.payload) {
+          if (Array.isArray(res.payload.rows) && res.payload.rows.length > 0) {
+            setRows(res.payload.rows);
+          }
+          if (res.payload.date) {
+            setDate(dayjs(res.payload.date));
+          }
+          setDraftBanner(res.updated_at ? new Date(res.updated_at).toLocaleString() : 'earlier');
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSaveDraft = async () => {
+    setSavingDraft(true);
+    try {
+      const payload = {
+        date: date ? (date.format ? date.format('YYYY-MM-DD') : String(date)) : null,
+        rows,
+      };
+      await saveDraft('purchase', payload);
+      toast.success('Draft saved');
+    } catch {
+      toast.error('Could not save draft');
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleDiscardDraft = async () => {
+    try {
+      await deleteDraft('purchase');
+      setRows([{ id: Date.now(), sno: 1, quantity: '', amount: '', item: '', category: '' }]);
+      setDate(null);
+      setDraftBanner('');
+      toast.info('Draft discarded');
+    } catch {
+      toast.error('Could not discard draft');
+    }
+  };
 
   useEffect(() => {
     const fetchItems = async () => {
@@ -357,6 +406,9 @@ const Purchase = () => {
       });
       console.log("Response from server:", response.data);
       toast.success("Items added successfully");
+      setHistoryRefreshKey((k) => k + 1);
+      deleteDraft('purchase').catch(() => {});
+      setDraftBanner('');
   
       setRows([{ id: Date.now(), sno: 1, quantity: '', amount: '' }]);
       setDate(null);
@@ -394,7 +446,7 @@ const Purchase = () => {
 
         <LocalizationProvider dateAdapter={AdapterDayjs}>
           <DemoContainer components={['DatePicker']}>
-          <DatePicker
+          <AppDatePicker
               label="Select date"
               className="date-picker"
               value={dayjs.isDayjs(date) ? date : null} // Ensuring date is a valid dayjs object
@@ -506,11 +558,28 @@ const Purchase = () => {
         </tbody>
       </ItemTable>
       </TableScroll>
-      <SubmitContainer>
-        <button className="add-button" onClick={handleAddOneRow}>Add One Row</button>
-        <SubmitButton onClick={handleSubmit} disabled={loading} >Submit</SubmitButton>
+      <SubmitContainer style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <button className="add-button" onClick={handleAddOneRow} style={{ height: 42, margin: 0, boxSizing: 'border-box' }}>Add One Row</button>
+        <button
+          type="button"
+          onClick={handleSaveDraft}
+          disabled={savingDraft || loading}
+          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', height: 42, backgroundColor: '#475569', color: '#fff', border: 'none', borderRadius: 6, padding: '0 22px', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer', margin: 0, boxSizing: 'border-box' }}
+        >
+          {savingDraft ? 'Saving...' : 'Save Draft'}
+        </button>
+        <SubmitButton onClick={handleSubmit} disabled={loading} style={{ height: 42, margin: 0, boxSizing: 'border-box' }}>Submit</SubmitButton>
       </SubmitContainer>
+      {draftBanner && (
+        <div style={{ marginTop: 12, padding: '8px 14px', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.88rem', color: '#0c4a6e' }}>
+          <span>Saved draft restored (last saved {draftBanner})</span>
+          <button type="button" onClick={handleDiscardDraft} style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 10px', cursor: 'pointer', fontWeight: 600 }}>
+            Discard Draft
+          </button>
+        </div>
+      )}
       <ToastContainer />
+      <RecentHistoryCard mode="purchase" items={items} refreshKey={historyRefreshKey} />
     </Container>
   );
 };

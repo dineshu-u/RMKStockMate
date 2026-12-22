@@ -3,7 +3,7 @@ import styled from 'styled-components';
 import axios from 'axios';
 import dayjs from 'dayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import AppDatePicker from './AppDatePicker';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { HashLoader } from 'react-spinners';
 import { ToastContainer, toast } from 'react-toastify';
@@ -449,7 +449,7 @@ const Attendance = () => {
 
       <DateBar>
         <LocalizationProvider dateAdapter={AdapterDayjs}>
-          <DatePicker
+          <AppDatePicker
             label="Attendance Date"
             value={attDate}
             onChange={handleDateChange}
