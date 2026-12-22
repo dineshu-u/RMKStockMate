@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import styled from 'styled-components';
 import { DemoContainer } from '@mui/x-date-pickers/internals/demo';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
@@ -8,7 +8,14 @@ import axios from 'axios';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { HashLoader } from 'react-spinners';
-import { getDraft, saveDraft, deleteDraft } from '../utils/drafts';
+import { getDraft } from '../utils/drafts';
+import { useAutoDraft } from '../utils/useAutoDraft';
+import {
+  STOCK_UPDATED_EVENT,
+  notifyStockUpdated,
+  fetchLiveStockMap,
+  getLiveAvailable,
+} from '../utils/liveStock';
 import RecentHistoryCard from './RecentHistoryCard';
 import { Autocomplete, TextField } from '@mui/material';
 import { itemFilterOptions } from '../utils/itemSearch';
@@ -91,10 +98,11 @@ const ItemTable = styled.table`
   th:nth-child(1), td:nth-child(1) { width: 56px; }
   th:nth-child(2), td:nth-child(2) { width: 340px; min-width: 300px; }
   th:nth-child(3), td:nth-child(3) { width: 130px; }
-  th:nth-child(4), td:nth-child(4) { width: 105px; }
+  th:nth-child(4), td:nth-child(4) { width: 130px; }
   th:nth-child(5), td:nth-child(5) { width: 105px; }
-  th:nth-child(6), td:nth-child(6) { width: 120px; }
-  th:nth-child(7), td:nth-child(7) { width: 90px; }
+  th:nth-child(6), td:nth-child(6) { width: 105px; }
+  th:nth-child(7), td:nth-child(7) { width: 120px; }
+  th:nth-child(8), td:nth-child(8) { width: 90px; }
 
   /* Long item names wrap onto a second line instead of truncating. */
   td.item-cell {
@@ -206,6 +214,15 @@ const SubmitButton = styled.button`
     transform: scale(0.98);
   }
 `;
+
+const createBlankPurchaseRow = () => ({
+  id: Date.now(),
+  sno: 1,
+  item: '',
+  category: '',
+  quantity: '',
+  amount: '',
+});
 const DeleteButton = styled.button`
   background-color: #d9534f; /* Bootstrap danger color */
   color: white;
@@ -230,58 +247,94 @@ const DeleteButton = styled.button`
   }
 `;
 const Purchase = () => {
-  const [rows, setRows] = useState([{ id: Date.now(), sno: 1, quantity: '', amount: '' }]);
+  const [rows, setRows] = useState(() => [createBlankPurchaseRow()]);
   const numRecordsRef = useRef(null);
   const [date, setDate] = useState(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
-  const [draftBanner, setDraftBanner] = useState('');
-  const [savingDraft, setSavingDraft] = useState(false);
+  const [isHydrated, setIsHydrated] = useState(false);
+  // Live available stock, derived fresh from the server — never stored
+  // in rows or drafts, and refreshed without touching typed rows.
+  const [stockMap, setStockMap] = useState(() => new Map());
 
-  useEffect(() => {
-    getDraft('purchase')
-      .then((res) => {
-        if (res?.exists && res.payload) {
-          if (Array.isArray(res.payload.rows) && res.payload.rows.length > 0) {
-            setRows(res.payload.rows);
-          }
-          if (res.payload.date) {
-            setDate(dayjs(res.payload.date));
-          }
-          setDraftBanner(res.updated_at ? new Date(res.updated_at).toLocaleString() : 'earlier');
-        }
-      })
-      .catch(() => {});
+  const refreshStock = useCallback(async () => {
+    try {
+      setStockMap(await fetchLiveStockMap());
+    } catch (error) {
+      console.warn('[stock] Could not fetch live stock.', error);
+    }
   }, []);
 
-  const handleSaveDraft = async () => {
-    setSavingDraft(true);
-    try {
-      const payload = {
-        date: date ? (date.format ? date.format('YYYY-MM-DD') : String(date)) : null,
-        rows,
-      };
-      await saveDraft('purchase', payload);
-      toast.success('Draft saved');
-    } catch {
-      toast.error('Could not save draft');
-    } finally {
-      setSavingDraft(false);
-    }
-  };
+  useEffect(() => {
+    refreshStock();
+    const onStockUpdated = () => refreshStock();
+    window.addEventListener(STOCK_UPDATED_EVENT, onStockUpdated);
+    return () => window.removeEventListener(STOCK_UPDATED_EVENT, onStockUpdated);
+  }, [refreshStock]);
 
-  const handleDiscardDraft = async () => {
-    try {
-      await deleteDraft('purchase');
-      setRows([{ id: Date.now(), sno: 1, quantity: '', amount: '', item: '', category: '' }]);
-      setDate(null);
-      setDraftBanner('');
-      toast.info('Draft discarded');
-    } catch {
-      toast.error('Could not discard draft');
-    }
-  };
+  const blankPayload = useMemo(() => ({ date: null, rows: [createBlankPurchaseRow()] }), []);
+  // Drafts persist only user-entered fields — no stock snapshot can leak in.
+  const draftPayload = useMemo(
+    () => ({
+      date: date ? (date.format ? date.format('YYYY-MM-DD') : String(date)) : null,
+      rows: rows.map((row) => ({
+        id: row.id,
+        sno: row.sno,
+        item: row.item || '',
+        category: row.category || '',
+        quantity: row.quantity ?? '',
+        amount: row.amount ?? '',
+      })),
+    }),
+    [date, rows]
+  );
+  const isDraftEmpty =
+    !draftPayload.date &&
+    rows.every((row) => !row.item && !row.quantity && !row.amount);
+
+  // Silent auto-save: enabled only after the initial draft fetch below settles.
+  const { clearDraft } = useAutoDraft({
+    formType: 'purchase',
+    payload: draftPayload,
+    isEmpty: isDraftEmpty,
+    enabled: isHydrated,
+    baselinePayload: blankPayload,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    getDraft('purchase')
+      .then((res) => {
+        if (cancelled || !res?.exists || !res.payload) return;
+        if (Array.isArray(res.payload.rows) && res.payload.rows.length > 0) {
+          // Keep only user-entered fields; any stale stock fields saved by
+          // older drafts are dropped (live stock comes from stockMap).
+          setRows(
+            res.payload.rows.map((row, index) => ({
+              id: row.id ?? Date.now() + index,
+              sno: row.sno ?? index + 1,
+              item: row.item || '',
+              category: row.category || '',
+              quantity: row.quantity ?? '',
+              amount: row.amount ?? '',
+            }))
+          );
+        }
+        if (res.payload.date) {
+          setDate(dayjs(res.payload.date));
+        }
+      })
+      .catch((error) => {
+        console.warn('[drafts] Could not restore the purchase draft.', error);
+      })
+      .finally(() => {
+        if (!cancelled) setIsHydrated(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const fetchItems = async () => {
@@ -406,11 +459,11 @@ const Purchase = () => {
       });
       console.log("Response from server:", response.data);
       toast.success("Items added successfully");
+      notifyStockUpdated();
       setHistoryRefreshKey((k) => k + 1);
-      deleteDraft('purchase').catch(() => {});
-      setDraftBanner('');
-  
-      setRows([{ id: Date.now(), sno: 1, quantity: '', amount: '' }]);
+      await clearDraft(blankPayload);
+
+      setRows([createBlankPurchaseRow()]);
       setDate(null);
       numRecordsRef.current.value = '';
   
@@ -473,6 +526,7 @@ const Purchase = () => {
             <th>SNo</th>
             <th>Select Item</th>
             <th>Category</th>
+            <th>Available Stock</th>
             <th>Quantity</th>
             <th>Amount</th>
             <th>Total Amount</th>
@@ -530,6 +584,7 @@ const Purchase = () => {
                 />
               </td>
               <td>{row.category}</td>
+              <td>{row.item ? (getLiveAvailable(stockMap, row.item) ?? '—') : '—'}</td>
               <td>
                 <input
                   type="number"
@@ -560,24 +615,8 @@ const Purchase = () => {
       </TableScroll>
       <SubmitContainer style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <button className="add-button" onClick={handleAddOneRow} style={{ height: 42, margin: 0, boxSizing: 'border-box' }}>Add One Row</button>
-        <button
-          type="button"
-          onClick={handleSaveDraft}
-          disabled={savingDraft || loading}
-          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', height: 42, backgroundColor: '#475569', color: '#fff', border: 'none', borderRadius: 6, padding: '0 22px', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer', margin: 0, boxSizing: 'border-box' }}
-        >
-          {savingDraft ? 'Saving...' : 'Save Draft'}
-        </button>
         <SubmitButton onClick={handleSubmit} disabled={loading} style={{ height: 42, margin: 0, boxSizing: 'border-box' }}>Submit</SubmitButton>
       </SubmitContainer>
-      {draftBanner && (
-        <div style={{ marginTop: 12, padding: '8px 14px', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.88rem', color: '#0c4a6e' }}>
-          <span>Saved draft restored (last saved {draftBanner})</span>
-          <button type="button" onClick={handleDiscardDraft} style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 10px', cursor: 'pointer', fontWeight: 600 }}>
-            Discard Draft
-          </button>
-        </div>
-      )}
       <ToastContainer />
       <RecentHistoryCard mode="purchase" items={items} refreshKey={historyRefreshKey} />
     </Container>

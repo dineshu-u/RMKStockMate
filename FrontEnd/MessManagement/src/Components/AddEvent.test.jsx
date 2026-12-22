@@ -1,10 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import axios from 'axios';
 import AddEvent from './AddEvent';
 
 vi.mock('axios');
+
+vi.mock('../utils/drafts', () => ({
+  getDraft: vi.fn(async () => ({ exists: false, payload: null, updated_at: null })),
+  saveDraft: vi.fn(async () => ({ saved: true })),
+  deleteDraft: vi.fn(async () => ({ deleted: true })),
+  getCurrentUserKey: () => 'test-user',
+}));
 
 // --- fixtures --------------------------------------------------------------
 
@@ -47,7 +55,11 @@ const renderForm = async () => {
   // delay:null drops userEvent's artificial per-keystroke delay; these forms
   // type a lot and the delay is pure test runtime, not behaviour.
   const user = userEvent.setup({ delay: null });
-  render(<AddEvent />);
+  render(
+    <MemoryRouter>
+      <AddEvent />
+    </MemoryRouter>
+  );
   // The placeholder flips once the event item catalogue has loaded.
   await screen.findByPlaceholderText('Search event item');
   return user;

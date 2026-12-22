@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { DemoContainer } from '@mui/x-date-pickers/internals/demo';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
@@ -8,7 +8,14 @@ import axios from 'axios';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { HashLoader } from 'react-spinners';
-import { getDraft, saveDraft, deleteDraft } from '../utils/drafts';
+import { getDraft } from '../utils/drafts';
+import { useAutoDraft } from '../utils/useAutoDraft';
+import {
+  STOCK_UPDATED_EVENT,
+  notifyStockUpdated,
+  fetchLiveStockMap,
+  getLiveAvailable,
+} from '../utils/liveStock';
 import RecentHistoryCard from './RecentHistoryCard';
 import { Autocomplete, TextField } from '@mui/material';
 import { itemFilterOptions } from '../utils/itemSearch';
@@ -237,6 +244,18 @@ const SubmitButton = styled.button`
     transform: scale(0.98);
   }
 `;
+
+const createBlankDispatchRow = () => ({
+  id: Date.now(),
+  sno: 1,
+  item: '',
+  quantity: '',
+  currentQuantity: '',
+  rmk: '',
+  rmd: '',
+  rmkcet: '',
+  school: '',
+});
 const DeleteButton = styled.button`
   background-color: #d9534f; /* Bootstrap danger color */
   color: white;
@@ -261,58 +280,134 @@ const DeleteButton = styled.button`
   }
 `;
 function Dispatch() {
-  const [rows, setRows] = useState([{ id: Date.now(), sno: 1, item: '', quantity: '', currentQuantity: '', rmk: '', rmd: '', rmkcet: '', school: '' }]);
+  const [rows, setRows] = useState(() => [createBlankDispatchRow()]);
   const [items, setItems] = useState([]);
   const numRecordsRef = useRef(null);
   const [selectedDate, setSelectedDate] = useState(null);
   const [loading, setLoading] = useState(false);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
-  const [draftBanner, setDraftBanner] = useState('');
-  const [savingDraft, setSavingDraft] = useState(false);
+  const [isHydrated, setIsHydrated] = useState(false);
+  // Live available stock, derived fresh from the server — never stored
+  // in rows or drafts, and refreshed without touching typed rows.
+  const [stockMap, setStockMap] = useState(() => new Map());
+  const [stockLoaded, setStockLoaded] = useState(false);
 
-  useEffect(() => {
-    getDraft('dispatch')
-      .then((res) => {
-        if (res?.exists && res.payload) {
-          if (Array.isArray(res.payload.rows) && res.payload.rows.length > 0) {
-            setRows(res.payload.rows);
-          }
-          if (res.payload.selectedDate) {
-            setSelectedDate(dayjs(res.payload.selectedDate));
-          }
-          setDraftBanner(res.updated_at ? new Date(res.updated_at).toLocaleString() : 'earlier');
-        }
-      })
-      .catch(() => {});
+  const refreshStock = useCallback(async () => {
+    try {
+      setStockMap(await fetchLiveStockMap());
+      setStockLoaded(true);
+    } catch (error) {
+      console.warn('[stock] Could not fetch live stock.', error);
+    }
   }, []);
 
-  const handleSaveDraft = async () => {
-    setSavingDraft(true);
-    try {
-      const payload = {
-        selectedDate: selectedDate ? (selectedDate.format ? selectedDate.format('YYYY-MM-DD') : String(selectedDate)) : null,
-        rows,
-      };
-      await saveDraft('dispatch', payload);
-      toast.success('Draft saved');
-    } catch {
-      toast.error('Could not save draft');
-    } finally {
-      setSavingDraft(false);
-    }
+  useEffect(() => {
+    refreshStock();
+    const onStockUpdated = () => refreshStock();
+    window.addEventListener(STOCK_UPDATED_EVENT, onStockUpdated);
+    return () => window.removeEventListener(STOCK_UPDATED_EVENT, onStockUpdated);
+  }, [refreshStock]);
+
+  const campusSum = (row) =>
+    ['rmk', 'rmd', 'rmkcet', 'school'].reduce(
+      (sum, field) => sum + (parseFloat(row[field] || 0) || 0),
+      0
+    );
+
+  // Live total for a row: fresh stock map first; until it has loaded,
+  // fall back to the total fetched when the item was selected (that
+  // fetched value is display-only and never persisted in drafts).
+  const getRowAvailable = (row) => {
+    const live = getLiveAvailable(stockMap, row.item);
+    if (live !== null) return live;
+    if (stockLoaded) return null;
+    const fetched = parseFloat(row.quantity);
+    return row.item && Number.isFinite(fetched) ? fetched : null;
   };
 
-  const handleDiscardDraft = async () => {
-    try {
-      await deleteDraft('dispatch');
-      setRows([{ id: Date.now(), sno: 1, item: '', quantity: '', currentQuantity: '', rmk: '', rmd: '', rmkcet: '', school: '' }]);
-      setSelectedDate(null);
-      setDraftBanner('');
-      toast.info('Draft discarded');
-    } catch {
-      toast.error('Could not discard draft');
-    }
+  const getRowCurrentQuantity = (row) => {
+    const available = getRowAvailable(row);
+    return available === null ? row.currentQuantity ?? '' : available - campusSum(row);
   };
+
+  const blankPayload = useMemo(
+    () => ({
+      selectedDate: null,
+      rows: [{ sno: 1, item: '', rmk: '', rmd: '', rmkcet: '', school: '' }],
+    }),
+    []
+  );
+  // Drafts persist only user-entered fields (item + campus quantities);
+  // fetched totals / stock snapshots are derived live instead.
+  const draftPayload = useMemo(
+    () => ({
+      selectedDate: selectedDate
+        ? selectedDate.format
+          ? selectedDate.format('YYYY-MM-DD')
+          : String(selectedDate)
+        : null,
+      rows: rows.map((row) => ({
+        id: row.id,
+        sno: row.sno,
+        item: row.item || '',
+        rmk: row.rmk ?? '',
+        rmd: row.rmd ?? '',
+        rmkcet: row.rmkcet ?? '',
+        school: row.school ?? '',
+      })),
+    }),
+    [selectedDate, rows]
+  );
+  const isDraftEmpty =
+    !draftPayload.selectedDate &&
+    rows.every((row) => !row.item && !row.rmk && !row.rmd && !row.rmkcet && !row.school);
+
+  // Silent auto-save: enabled only after the initial draft fetch below settles.
+  const { clearDraft } = useAutoDraft({
+    formType: 'dispatch',
+    payload: draftPayload,
+    isEmpty: isDraftEmpty,
+    enabled: isHydrated,
+    baselinePayload: blankPayload,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    getDraft('dispatch')
+      .then((res) => {
+        if (cancelled || !res?.exists || !res.payload) return;
+        if (Array.isArray(res.payload.rows) && res.payload.rows.length > 0) {
+          // Keep only user-entered fields; stale stock totals saved by
+          // older drafts are dropped (live stock comes from stockMap).
+          setRows(
+            res.payload.rows.map((row, index) => ({
+              id: row.id ?? Date.now() + index,
+              sno: row.sno ?? index + 1,
+              item: row.item || '',
+              quantity: '',
+              currentQuantity: '',
+              rmk: row.rmk ?? '',
+              rmd: row.rmd ?? '',
+              rmkcet: row.rmkcet ?? '',
+              school: row.school ?? '',
+            }))
+          );
+        }
+        if (res.payload.selectedDate) {
+          setSelectedDate(dayjs(res.payload.selectedDate));
+        }
+      })
+      .catch((error) => {
+        console.warn('[drafts] Could not restore the dispatch draft.', error);
+      })
+      .finally(() => {
+        if (!cancelled) setIsHydrated(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleSubmit = async () => {
     if (!selectedDate) {
       toast.error("Please enter the date");
@@ -323,11 +418,13 @@ function Dispatch() {
   
     const arr = rows.map(row => ({
       ItemName: row.item.toUpperCase(),
-      CurrentQuantity: row.currentQuantity,
-      RMK: row.rmk || 0, 
-      RMD: row.rmd || 0, 
-      RMKCET: row.rmkcet || 0, 
-      SCHOOL: row.school || 0, 
+      // Derived from the live stock map at submit time, never a stale
+      // snapshot stored on the row/draft.
+      CurrentQuantity: getRowCurrentQuantity(row),
+      RMK: row.rmk || 0,
+      RMD: row.rmd || 0,
+      RMKCET: row.rmkcet || 0,
+      SCHOOL: row.school || 0,
       DATE: dateFormatted,
     }));
   
@@ -335,10 +432,10 @@ function Dispatch() {
       setLoading(true);
       const response = await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/dispatch/updateDispatch`, { ItemArray: arr });
       toast.success("Items updated successfully");
+      notifyStockUpdated();
       setHistoryRefreshKey((k) => k + 1);
-      deleteDraft('dispatch').catch(() => {});
-      setDraftBanner('');
-      setRows([{ id: Date.now(), sno: 1, item: '', quantity: '', currentQuantity: '', rmk: '', rmd: '', rmkcet: '', school: '' }]);
+      await clearDraft(blankPayload);
+      setRows([createBlankDispatchRow()]);
       setSelectedDate(null);
       numRecordsRef.current.value = '';
     } catch (error) {
@@ -425,13 +522,12 @@ function Dispatch() {
     }
   };
   
-  const calculateCurrentQuantity = (row) => {
-    const quantity = parseFloat(row.quantity || 0);
-    const rmk = parseFloat(row.rmk || 0);
-    const rmd = parseFloat(row.rmd || 0);
-    const rmkcet = parseFloat(row.rmkcet || 0);
-    const school = parseFloat(row.school || 0);
-    return quantity - rmk - rmd - rmkcet - school;
+  const calculateCurrentQuantity = (row, availableOverride) => {
+    const quantity =
+      availableOverride !== undefined && availableOverride !== null
+        ? availableOverride
+        : parseFloat(row.quantity || 0);
+    return quantity - campusSum(row);
 };
 
   const handleAddOneRow = () => {
@@ -467,21 +563,26 @@ function Dispatch() {
         prevRows.map(row => {
           if (row.id === id) {
             const updatedRow = { ...row, [field]: value };
-            const currentQuantity = calculateCurrentQuantity(updatedRow);
-  
+            // Validate against the live stock map, not the row's stored
+            // total — typed campus quantities are never overwritten.
+            const liveAvailable = getRowAvailable(row);
+            const basisQty =
+              liveAvailable !== null ? liveAvailable : parseFloat(updatedRow.quantity || 0);
+            const currentQuantity = calculateCurrentQuantity(updatedRow, basisQty);
+
             if (currentQuantity < 0) {
               toast.error("Dispatch quantity exceeds the current quantity.");
-              return row; 
+              return row;
             }
-  
+
             if (
-              parseFloat(updatedRow.rmk || 0) > parseFloat(updatedRow.quantity) ||
-              parseFloat(updatedRow.rmd || 0) > parseFloat(updatedRow.quantity) ||
-              parseFloat(updatedRow.rmkcet || 0) > parseFloat(updatedRow.quantity) ||
-              parseFloat(updatedRow.school || 0) > parseFloat(updatedRow.quantity)
+              parseFloat(updatedRow.rmk || 0) > basisQty ||
+              parseFloat(updatedRow.rmd || 0) > basisQty ||
+              parseFloat(updatedRow.rmkcet || 0) > basisQty ||
+              parseFloat(updatedRow.school || 0) > basisQty
           ) {
               toast.error("Quantities for RMK, RMD, RMKCET, and School cannot be more than the total quantity.");
-              return row; 
+              return row;
           }
   
             return {
@@ -609,7 +710,7 @@ function Dispatch() {
                 <input
                   type="number"
                   className="item-input"
-                  value={row.quantity}
+                  value={getRowAvailable(row) ?? ''}
                   placeholder="Total Quantity"
                   onChange={(e) => handleInputChange(row.id, 'quantity', e.target.value)}
                   readOnly
@@ -655,7 +756,7 @@ function Dispatch() {
                 <input
                   type="number"
                   className="item-input"
-                  value={row.currentQuantity}
+                  value={getRowCurrentQuantity(row)}
                   placeholder="Current Quantity"
                   onChange={(e) => handleInputChange(row.id, 'currentQuantity', e.target.value)}
                   onKeyDown={(e) => handleLastInputKeyDown(e, index)}
@@ -671,24 +772,8 @@ function Dispatch() {
       </TableScroll>
       <SubmitContainer style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <SubmitButton className="add-button" onClick={handleAddOneRow} style={{ height: 42, margin: 0, boxSizing: 'border-box' }}>Add</SubmitButton>
-        <button
-          type="button"
-          onClick={handleSaveDraft}
-          disabled={savingDraft || loading}
-          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', height: 42, backgroundColor: '#475569', color: '#fff', border: 'none', borderRadius: 6, padding: '0 22px', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer', margin: 0, boxSizing: 'border-box' }}
-        >
-          {savingDraft ? 'Saving...' : 'Save Draft'}
-        </button>
         <SubmitButton onClick={handleSubmit} disabled={loading} style={{ height: 42, margin: 0, boxSizing: 'border-box' }}>Submit</SubmitButton>
       </SubmitContainer>
-      {draftBanner && (
-        <div style={{ marginTop: 12, padding: '8px 14px', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.88rem', color: '#0c4a6e' }}>
-          <span>Saved draft restored (last saved {draftBanner})</span>
-          <button type="button" onClick={handleDiscardDraft} style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 10px', cursor: 'pointer', fontWeight: 600 }}>
-            Discard Draft
-          </button>
-        </div>
-      )}
       <ToastContainer />
       <RecentHistoryCard mode="dispatch" items={items} refreshKey={historyRefreshKey} />
     </Container>

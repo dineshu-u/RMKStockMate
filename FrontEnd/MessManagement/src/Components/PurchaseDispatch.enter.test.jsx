@@ -7,6 +7,13 @@ import Dispatch from './Dispatch';
 
 vi.mock('axios');
 
+vi.mock('../utils/drafts', () => ({
+  getDraft: vi.fn(async () => ({ exists: false, payload: null, updated_at: null })),
+  saveDraft: vi.fn(async () => ({ saved: true })),
+  deleteDraft: vi.fn(async () => ({ deleted: true })),
+  getCurrentUserKey: () => 'test-user',
+}));
+
 const ITEMS = [
   { item: 'CHICKEN', category: 'MEAT' },
   { item: 'MEAT BALLS', category: 'SNACK' },

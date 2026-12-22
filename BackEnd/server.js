@@ -82,7 +82,7 @@ app.post('/login', (req, res) => {
       }
 
 
-      const token = jwt.sign({ id: user.id, role: user.role,uname:user.uname }, JWT_SECRET, { expiresIn: '1h' });
+      const token = jwt.sign({ id: user.id, role: user.role,uname:user.uname }, JWT_SECRET, { expiresIn: '365d' });
       return res.json({ token, role: user.role,uname:user.uname });
     });
   });

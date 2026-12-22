@@ -37,7 +37,28 @@ const rawCategoryOf = (option) =>
 
 const categoryOf = (option) => String(rawCategoryOf(option)).trim().toLowerCase();
 
-const OTHER_FIELDS = ['unit', 'description', 'desc', 'id', 'code'];
+// Tier-6 fields: unit/description for item lists; date, quantity, amount
+// and campus figures for RecentHistoryCard rows (which also pass a
+// composed `searchText` with formatted dates / campus labels). Item
+// dropdown options simply don't carry the extra fields.
+const OTHER_FIELDS = [
+  'unit',
+  'description',
+  'desc',
+  'id',
+  'code',
+  'date',
+  'quantity',
+  'amount',
+  'amountkg',
+  'vendor',
+  'institution',
+  'RMK',
+  'RMD',
+  'RMKCET',
+  'RMKSCHOOL',
+  'searchText',
+];
 
 /**
  * Rank one option against a query (already-normalized or raw).

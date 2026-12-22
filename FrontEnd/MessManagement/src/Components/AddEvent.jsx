@@ -8,7 +8,8 @@ import axios from 'axios';
 import dayjs from 'dayjs';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import { getDraft, saveDraft, deleteDraft } from '../utils/drafts';
+import { getDraft } from '../utils/drafts';
+import { useAutoDraft } from '../utils/useAutoDraft';
 import { FaExclamationCircle, FaPlus, FaTrash, FaTimes } from 'react-icons/fa';
 import SearchableSelect from './SearchableSelect';
 import {
@@ -401,37 +402,38 @@ const AddEvent = () => {
   const [eventDate, setEventDate] = useState(null);
   const [noOfPeople, setNoOfPeople] = useState('');
   const [mealSections, setMealSections] = useState([createMealSection()]);
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [dbBaselinePayload, setDbBaselinePayload] = useState(null);
+  const draftKey = isEditMode ? `edit_event_${editEventId}` : 'add_event';
 
-  useEffect(() => {
-    if (!isEditMode) return;
-    const applyEvent = (ev) => {
-      if (!ev) return;
-      setEventName(ev.event_name || '');
-      setInstitution(
-        Array.isArray(ev.institution)
-          ? ev.institution
-          : String(ev.institution || '')
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean)
-      );
-      setEventDate(ev.event_date ? dayjs(String(ev.event_date).slice(0, 10)) : null);
-      setNoOfPeople(ev.no_of_people ? String(ev.no_of_people) : '');
-      const normalizeItemType = (raw) => {
-        const s = String(raw || '').trim().toLowerCase();
-        if (s.includes('non-veg') || s.includes('non_veg') || s.includes('non veg') || s.includes('nonveg')) {
-          return 'Non-Veg';
-        }
-        if (s === 'veg' || (s.includes('veg') && !s.includes('non'))) {
-          return 'Veg';
-        }
-        return 'Common';
-      };
+  // Applies a saved event (DB row / router state) to the form and returns
+  // the matching draft-shaped snapshot, used as the auto-save baseline.
+  const applyEventToForm = useCallback((ev) => {
+    if (!ev) return null;
+    const eventNameValue = ev.event_name || '';
+    const institutionValue = Array.isArray(ev.institution)
+      ? ev.institution
+      : String(ev.institution || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+    const eventDateValue = ev.event_date ? String(ev.event_date).slice(0, 10) : null;
+    const noOfPeopleValue = ev.no_of_people ? String(ev.no_of_people) : '';
+    const normalizeItemType = (raw) => {
+      const s = String(raw || '').trim().toLowerCase();
+      if (s.includes('non-veg') || s.includes('non_veg') || s.includes('non veg') || s.includes('nonveg')) {
+        return 'Non-Veg';
+      }
+      if (s === 'veg' || (s.includes('veg') && !s.includes('non'))) {
+        return 'Veg';
+      }
+      return 'Common';
+    };
 
-      const meals = Array.isArray(ev.meal_details) ? ev.meal_details : [];
-      if (meals.length > 0) {
-        setMealSections(
-          meals.map((m, idx) => ({
+    const meals = Array.isArray(ev.meal_details) ? ev.meal_details : [];
+    const sections =
+      meals.length > 0
+        ? meals.map((m, idx) => ({
             uid: `edit-meal-${idx}`,
             id: `edit-meal-${idx}`,
             mealType: m.mealType || 'Breakfast',
@@ -449,80 +451,120 @@ const AddEvent = () => {
               type: normalizeItemType(it.type || it.diet_type || it.item_type || it.category),
             })),
           }))
-        );
-      }
+        : [createMealSection()];
+
+    setEventName(eventNameValue);
+    setInstitution(institutionValue);
+    setEventDate(eventDateValue ? dayjs(eventDateValue) : null);
+    setNoOfPeople(noOfPeopleValue);
+    setMealSections(sections);
+
+    return {
+      eventName: eventNameValue,
+      institution: institutionValue,
+      eventDate: eventDateValue,
+      noOfPeople: noOfPeopleValue,
+      mealSections: sections,
     };
+  }, []);
 
-    if (location.state?.eventData) {
-      applyEvent(location.state.eventData);
-    } else {
-      axios
-        .get(`${API_URL}/event/eventdetail?eventId=${editEventId}`)
-        .then((res) => applyEvent(res.data))
-        .catch((err) => console.error('Error loading event for edit:', err));
-    }
-  }, [isEditMode, editEventId, location.state]);
+  const blankDraftPayload = useMemo(
+    () => ({
+      eventName: '',
+      institution: [],
+      eventDate: null,
+      noOfPeople: '',
+      mealSections: [createMealSection()],
+    }),
+    []
+  );
+  const draftPayload = useMemo(
+    () => ({
+      eventName,
+      institution,
+      eventDate: eventDate && eventDate.format ? eventDate.format('YYYY-MM-DD') : null,
+      noOfPeople,
+      mealSections,
+    }),
+    [eventName, institution, eventDate, noOfPeople, mealSections]
+  );
+  const isDraftEmpty =
+    !String(eventName || '').trim() &&
+    (!Array.isArray(institution) || institution.length === 0) &&
+    !eventDate &&
+    !String(noOfPeople || '').trim() &&
+    mealSections.every(
+      (section) =>
+        !section.mealType &&
+        !section.meal_time &&
+        (section.items || []).every((item) => !item.itemId && !item.name && !item.type)
+    );
 
-  const [submitAttempted, setSubmitAttempted] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [draftBanner, setDraftBanner] = useState('');
-  const [savingDraft, setSavingDraft] = useState(false);
-  const draftKey = isEditMode ? `edit_event_${editEventId}` : 'add_event';
+  // Silent auto-save: enabled only after hydration below finishes.
+  const { clearDraft } = useAutoDraft({
+    formType: draftKey,
+    payload: draftPayload,
+    isEmpty: isDraftEmpty,
+    enabled: isHydrated,
+    baselinePayload: isEditMode ? dbBaselinePayload : blankDraftPayload,
+  });
 
+  // Hydration, in order: (edit) load the DB event and remember it as the
+  // baseline, then fetch the draft so it overrides the DB state. Only then
+  // enable auto-save, so the initial empty state never overwrites a draft.
   useEffect(() => {
-    getDraft(draftKey)
-      .then((res) => {
-        if (res?.exists && res.payload) {
+    let cancelled = false;
+
+    const hydrate = async () => {
+      if (isEditMode) {
+        let baseline = blankDraftPayload;
+        try {
+          const ev = location.state?.eventData
+            ?? (await axios.get(`${API_URL}/event/eventdetail?eventId=${editEventId}`)).data;
+          if (!cancelled) {
+            baseline = applyEventToForm(ev) ?? baseline;
+            setDbBaselinePayload(baseline);
+          }
+        } catch (err) {
+          console.warn('[drafts] Could not load the event for editing.', err);
+          if (!cancelled) setDbBaselinePayload(baseline);
+        }
+      }
+
+      try {
+        const res = await getDraft(draftKey);
+        if (!cancelled && res?.exists && res.payload) {
           const p = res.payload;
           if (p.eventName !== undefined) setEventName(p.eventName);
           if (Array.isArray(p.institution)) setInstitution(p.institution);
           if (p.eventDate) setEventDate(dayjs(p.eventDate));
           if (p.noOfPeople !== undefined) setNoOfPeople(p.noOfPeople);
-          if (Array.isArray(p.mealSections) && p.mealSections.length > 0) setMealSections(p.mealSections);
-          setDraftBanner(res.updated_at ? new Date(res.updated_at).toLocaleString() : 'earlier');
+          if (Array.isArray(p.mealSections) && p.mealSections.length > 0) {
+            setMealSections(p.mealSections);
+          }
         }
-      })
-      .catch(() => {});
-  }, [draftKey]);
-
-  const handleSaveDraft = async () => {
-    setSavingDraft(true);
-    try {
-      await saveDraft(draftKey, {
-        eventName,
-        institution,
-        eventDate: eventDate && eventDate.format ? eventDate.format('YYYY-MM-DD') : null,
-        noOfPeople,
-        mealSections,
-      });
-      toast.success('Draft saved');
-    } catch {
-      toast.error('Could not save draft');
-    } finally {
-      setSavingDraft(false);
-    }
-  };
-
-  const handleDiscardDraft = async () => {
-    try {
-      await deleteDraft(draftKey);
-      setDraftBanner('');
-      if (isEditMode) {
-        const res = await axios.get(`${API_URL}/event/eventdetail?eventId=${editEventId}`);
-        const ev = res.data;
-        if (ev) {
-          setEventName(ev.event_name || '');
-          setNoOfPeople(ev.no_of_people ? String(ev.no_of_people) : '');
-          setEventDate(ev.event_date ? dayjs(String(ev.event_date).slice(0, 10)) : null);
-        }
-      } else {
-        resetForm();
+      } catch (err) {
+        console.warn('[drafts] Could not restore the event draft.', err);
       }
-      toast.info('Draft discarded');
-    } catch {
-      toast.error('Could not discard draft');
-    }
-  };
+
+      if (!cancelled) setIsHydrated(true);
+    };
+
+    hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isEditMode,
+    editEventId,
+    location.state,
+    draftKey,
+    blankDraftPayload,
+    applyEventToForm,
+  ]);
+
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   // Institutions: loaded from the existing attendance config endpoint (the app's
   // single source of institution names), with the approved list as fallback.
@@ -798,15 +840,13 @@ const AddEvent = () => {
       try {
         if (isEditMode) {
           await axios.put(`${API_URL}/event/${editEventId}`, payload);
-          deleteDraft(draftKey).catch(() => {});
-          setDraftBanner('');
+          await clearDraft(draftPayload);
           toast.success('Event updated successfully.');
           navigate(`/dashboard/eventlist/${editEventId}`);
         } else {
           await axios.post(`${API_URL}/event/addevent`, payload);
           toast.success('Event added successfully.');
-          deleteDraft('add_event').catch(() => {});
-          setDraftBanner('');
+          await clearDraft(blankDraftPayload);
           window.scrollTo({ top: 0, behavior: 'smooth' });
           resetForm();
         }
@@ -1199,41 +1239,10 @@ const AddEvent = () => {
         </Section>
 
         <Actions style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            disabled={savingDraft || submitting}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              height: 44,
-              padding: '0 24px',
-              backgroundColor: '#475569',
-              color: '#fff',
-              border: 'none',
-              borderRadius: 6,
-              fontSize: '0.95rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              margin: 0,
-              boxSizing: 'border-box',
-            }}
-          >
-            {savingDraft ? 'Saving...' : 'Save Draft'}
-          </button>
           <SubmitButton type="submit" disabled={submitting || itemsLoading} style={{ height: 44, margin: 0, boxSizing: 'border-box' }}>
-            {submitting ? 'Saving…' : 'Submit'}
+            {submitting ? 'Saving…' : isEditMode ? 'Update' : 'Submit'}
           </SubmitButton>
         </Actions>
-        {draftBanner && (
-          <div style={{ marginTop: 12, padding: '8px 14px', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.88rem', color: '#0c4a6e' }}>
-            <span>Saved draft restored (last saved {draftBanner})</span>
-            <button type="button" onClick={handleDiscardDraft} style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 10px', cursor: 'pointer', fontWeight: 600 }}>
-              Discard Draft
-            </button>
-          </div>
-        )}
       </Form>
 
       {addItemDraft && (

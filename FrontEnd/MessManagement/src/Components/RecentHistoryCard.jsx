@@ -1,23 +1,13 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import axios from 'axios';
 import Swal from 'sweetalert2';
 import { toast } from 'react-toastify';
 import { Autocomplete, TextField } from '@mui/material';
 import AppDatePicker from './AppDatePicker';
-import Fuse from 'fuse.js';
+import { notifyStockUpdated } from '../utils/liveStock';
+import { itemFilterOptions, searchItems } from '../utils/itemSearch';
 
 const API_BASE = import.meta.env.VITE_RMK_MESS_URL;
-const fuseCache = new WeakMap();
-const itemFilterOptions = (optionsList, state) => {
-  const query = String(state?.inputValue || '').trim();
-  if (!query) return optionsList;
-  let fuse = fuseCache.get(optionsList);
-  if (!fuse) {
-    fuse = new Fuse(optionsList, { keys: ['item', 'category'], threshold: 0.4, ignoreLocation: true, minMatchCharLength: 1 });
-    fuseCache.set(optionsList, fuse);
-  }
-  return fuse.search(query).map((r) => r.item);
-};
 
 export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, onChanged }) {
   const isPurchase = mode === 'purchase';
@@ -29,12 +19,14 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
   const [saving, setSaving] = useState(false);
   const reqIdRef = useRef(0);
 
+  // The text search is applied client-side (see visibleRows) with the
+  // shared hierarchical + Fuse helper, so it stays instant and typo
+  // tolerant; only the precise date picker still filters server-side.
   const fetchRecent = useCallback(async () => {
     const reqId = ++reqIdRef.current;
     setLoading(true);
     try {
       const params = new URLSearchParams({ limit: '30' });
-      if (search.trim()) params.set('search', search.trim());
       if (dateFilter) params.set('date', dateFilter);
       const res = await axios.get(`${API_BASE}/${mode}/recent?${params.toString()}`);
       if (reqId === reqIdRef.current) {
@@ -49,7 +41,31 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
         setLoading(false);
       }
     }
-  }, [mode, search, dateFilter]);
+  }, [mode, dateFilter]);
+
+  // Rows plus a composed search text (formatted date and, for dispatch,
+  // the campus breakdown) so date/campus words hit the helper's
+  // other-fields tier. Rendering/editing use the original fields.
+  const searchableRows = useMemo(
+    () =>
+      rows.map((r) => {
+        const parts = String(r.date || '').split('-');
+        const formattedDate =
+          parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : '';
+        const campusText = isPurchase
+          ? ''
+          : ` RMK ${r.RMK || 0} RMD ${r.RMD || 0} RMKCET ${r.RMKCET || 0} RMKSCHOOL ${r.RMKSCHOOL || 0}${Number(r.RMKSCHOOL || 0) > 0 ? ' Schools' : ''}`;
+        return { ...r, searchText: `${r.date || ''} ${formattedDate}${campusText}`.trim() };
+      }),
+    [rows, isPurchase]
+  );
+
+  // Empty query: full history in its original (server) order, untouched.
+  // Otherwise item -> category -> date/other fields -> Fuse fuzzy.
+  const visibleRows = useMemo(() => {
+    if (!search.trim()) return searchableRows;
+    return searchItems(searchableRows, search);
+  }, [searchableRows, search]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -74,6 +90,7 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
     try {
       await axios.delete(`${API_BASE}/${mode}/${row.id}`);
       toast.success(`${isPurchase ? 'Purchase' : 'Dispatch'} deleted and stock updated.`);
+      notifyStockUpdated();
       fetchRecent();
       if (onChanged) onChanged();
     } catch (err) {
@@ -107,6 +124,7 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
           };
       await axios.put(`${API_BASE}/${mode}/${editing.id}`, payload);
       toast.success(`${isPurchase ? 'Purchase' : 'Dispatch'} updated and stock adjusted.`);
+      notifyStockUpdated();
       setEditing(null);
       fetchRecent();
       if (onChanged) onChanged();
@@ -125,13 +143,26 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
           {isPurchase ? 'Recent Purchases' : 'Recent Dispatches'}
         </h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={isPurchase ? 'Search item or category...' : 'Search item or campus...'}
-            style={{ padding: '7px 12px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
-          />
+          <div style={{ position: 'relative' }}>
+            <input
+              type="text"
+              aria-label="Search recent history"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={isPurchase ? 'Search item, category, date…' : 'Search item, campus, date…'}
+              style={{ padding: '7px 30px 7px 12px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: '0.95rem' }}
+            />
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearch('')}
+                style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', fontSize: '1.05rem', lineHeight: 1, cursor: 'pointer', color: '#64748b', padding: 2 }}
+              >
+                ×
+              </button>
+            )}
+          </div>
           <AppDatePicker
             value={dateFilter}
             onChange={(nv) => setDateFilter(nv && nv.isValid() ? nv.format('YYYY-MM-DD') : '')}
@@ -154,10 +185,10 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
             </tr>
           </thead>
           <tbody style={{ opacity: loading ? 0.65 : 1, transition: 'opacity 0.15s ease' }}>
-            {rows.length === 0 ? (
-              <tr><td colSpan={isPurchase ? 7 : 5} style={{ padding: 16, textAlign: 'center', color: '#64748b' }}>{loading ? 'Loading...' : 'No recent records found.'}</td></tr>
+            {visibleRows.length === 0 ? (
+              <tr><td colSpan={isPurchase ? 7 : 5} style={{ padding: 16, textAlign: 'center', color: '#64748b' }}>{loading ? 'Loading...' : search.trim() ? 'No matching entries found' : 'No recent records found.'}</td></tr>
             ) : (
-              rows.map((r) => (
+              visibleRows.map((r) => (
                 <tr key={r.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={{ padding: '7px 10px', whiteSpace: 'nowrap' }}>{r.date}</td>
                   <td style={{ padding: '7px 10px', fontWeight: 600 }}>{r.item}</td>
