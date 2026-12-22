@@ -77,12 +77,22 @@ describe('Dashboard Weekly Report single-page print tightening', () => {
     expect(allExpenses.classList.contains('print-weekly-report')).toBe(false);
     // Weekly print hooks live only inside the weekly container.
     expect(weekly.querySelector('.weekly-print-header')).not.toBeNull();
-    expect(weekly.querySelectorAll('.weekly-print-card')).toHaveLength(3);
+    // Balanced 2x2 grid: Total | Category / Line chart | Table card.
+    const grid = weekly.querySelector('.weekly-print-grid');
+    expect(grid).not.toBeNull();
+    expect(grid.querySelectorAll(':scope > .weekly-print-card')).toHaveLength(4);
+    expect(grid.querySelector('.weekly-print-card-total')).not.toBeNull();
+    expect(grid.querySelector('.weekly-print-card-category')).not.toBeNull();
+    expect(grid.querySelector('.weekly-print-card-line')).not.toBeNull();
+    expect(grid.querySelector('.weekly-print-card-table')).not.toBeNull();
+    expect(grid.querySelector('.weekly-print-table-wrap > table.weekly-print-table')).not.toBeNull();
     expect(weekly.querySelector('.weekly-print-pie')).not.toBeNull();
     expect(weekly.querySelector('.weekly-print-legend')).not.toBeNull();
     expect(weekly.querySelector('.weekly-print-total-amount')).not.toBeNull();
-    expect(weekly.querySelector('table.weekly-print-table')).not.toBeNull();
+    expect(weekly.querySelector('.weekly-print-total-subtitle')).not.toBeNull();
+    expect(weekly.querySelector('.weekly-print-pie-center')).not.toBeNull();
     expect(allExpenses.querySelector('.weekly-print-table')).toBeNull();
+    expect(allExpenses.querySelector('.weekly-print-grid')).toBeNull();
   });
 
   it('weekly line chart renders no recharts legend (no giant icon in the print clone)', async () => {
@@ -101,6 +111,14 @@ describe('Dashboard Weekly Report single-page print tightening', () => {
 
     expect(weekly.querySelector('.recharts-legend-wrapper')).toBeNull();
     expect(weekly.querySelector('.recharts-legend-item')).toBeNull();
+
+    // Charts scale proportionally in print: explicit meet aspect ratio.
+    const surfaces = weekly.querySelectorAll('svg.recharts-surface');
+    expect(surfaces.length).toBeGreaterThan(0);
+    surfaces.forEach((svg) => {
+      expect(svg.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet');
+      expect(svg.getAttribute('viewBox')).not.toBeNull();
+    });
   });
 
   it('@media print compacting is scoped to .print-weekly-report and never leaks on-screen', () => {
@@ -112,13 +130,22 @@ describe('Dashboard Weekly Report single-page print tightening', () => {
     // Nothing weekly-print-specific outside @media print (screen UI unchanged).
     expect(screenCss).not.toContain('.print-weekly-report');
 
-    // Container fits one page without splitting.
-    expect(printCss).toMatch(/\.print-weekly-report\s*\{[^}]*padding:\s*0 !important[^}]*break-inside:\s*avoid !important[^}]*page-break-inside:\s*avoid !important/s);
-    // Compact header, cards, charts, legend and table rows.
-    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-header\s*\{[^}]*margin-bottom:\s*6px !important/s);
-    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-card\s*\{[^}]*padding:\s*6px 8px !important/s);
-    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-pie\s*\{[^}]*width:\s*150px !important[^}]*height:\s*150px !important/s);
-    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-table th,\s*\.print-weekly-report \.weekly-print-table td\s*\{[^}]*padding:\s*2px 6px !important/s);
+    // Full-page container on exactly one page without splitting:
+    // 193mm of the 194mm printable height (8mm margins), flex column.
+    expect(printCss).toMatch(/\.print-weekly-report\s*\{[^}]*height:\s*193mm !important[^}]*padding:\s*0 !important[^}]*break-inside:\s*avoid !important[^}]*page-break-inside:\s*avoid !important/s);
+    // Balanced 2x2 grid filling the remaining height (44% / 56% rows).
+    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\) !important[^}]*grid-template-rows:\s*44fr 56fr !important/s);
+    // Header and cards.
+    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-header\s*\{[^}]*margin-bottom:\s*10px !important/s);
+    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-card\s*\{[^}]*padding:\s*10px 14px !important/s);
+    // Large readable total, donut and line chart (same native ratios).
+    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-total-amount\s*\{[^}]*font-size:\s*38px !important/s);
+    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-pie\s*\{[^}]*width:\s*190px !important[^}]*height:\s*190px !important/s);
+    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-card \.recharts-wrapper\s*\{[^}]*width:\s*468px !important[^}]*height:\s*312px !important/s);
+    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-legend\s*\{[^}]*font-size:\s*12px !important/s);
+    // Table stretched over its card at 13.5px with comfortable cells.
+    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-table\s*\{[^}]*height:\s*100% !important[^}]*font-size:\s*13\.5px !important/s);
+    expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-table th,\s*\.print-weekly-report \.weekly-print-table td\s*\{[^}]*padding:\s*7px 12px !important/s);
     expect(printCss).toMatch(/\.print-weekly-report \.weekly-print-table tr\s*\{[^}]*break-inside:\s*avoid !important/s);
 
     // Legend icon: hidden in the Weekly print clone, icon hard-capped as
@@ -131,7 +158,12 @@ describe('Dashboard Weekly Report single-page print tightening', () => {
       .map((m) => m[1])
       .filter((s) => s.includes('recharts-legend'));
     expect(legendSelectors.length).toBeGreaterThan(0);
-    expect(legendSelectors.every((s) => s.includes('.print-weekly-report'))).toBe(true);
+    // Each print report hides its legend under its own scope only.
+    expect(
+      legendSelectors.every(
+        (s) => s.includes('.print-weekly-report') || s.includes('.print-all-expenses-report')
+      )
+    ).toBe(true);
   });
 
   it('Print All Expenses print rules are unchanged and Weekly pageStyle stays compact landscape', () => {

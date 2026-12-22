@@ -16,9 +16,22 @@ function DashBoard() {
     const [attendanceData, setAttendanceData] = useState(null);
     const allExpensesRef = useRef(null);
     const weeklyExpenseRef = useRef(null);
+    // Weekly print charts only: Recharts' SVG surface defaults to
+    // preserveAspectRatio="xMidYMid meet"; set it explicitly so CSS
+    // scaling in print letterboxes proportionally (never stretched).
+    const preserveMeetAspect = (node) => {
+        node?.querySelectorAll('svg.recharts-surface')?.forEach((svg) => {
+            svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+        });
+    };
 
     const weeklyTotal = Array.isArray(lineChartData)
         ? lineChartData.reduce((sum, row) => sum + Number(row?.count ?? 0), 0)
+        : 0;
+    // Print All Expenses only: headline total for the Total Expense card
+    // (this month — the same dataset as the by-category donut below).
+    const monthlyTotal = Array.isArray(pieChartData)
+        ? pieChartData.reduce((sum, d) => sum + Number(d?.value ?? 0), 0)
         : 0;
     const DONUT_COLORS = [
         '#0f4c6c', // Deep Navy
@@ -200,7 +213,7 @@ function DashBoard() {
                         </button>
                     )}
                     content={() => allExpensesRef.current}
-                    pageStyle="@page { size: landscape; margin: 10mm; }"
+                    pageStyle="@page { size: landscape; margin: 8mm; }"
                 />
                 <ReactToPrint
                     trigger={() => (
@@ -212,16 +225,26 @@ function DashBoard() {
                     pageStyle="@page { size: landscape; margin: 8mm; }"
                 />
             </div>
-            <div ref={allExpensesRef} className="grid-container dashboard-print-area">
-                <div className="dashboard-print-only" style={{ textAlign: 'center', marginBottom: 16 }}>
+            <div ref={allExpensesRef} className="grid-container dashboard-print-area print-all-expenses-report">
+                <div className="dashboard-print-only all-exp-header" style={{ textAlign: 'center', marginBottom: 16 }}>
                     <h2 style={{ margin: 0, color: '#0f4c6c' }}>R.M.K. Group of Institutions</h2>
                     <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#334155' }}>
-                        Food Management System — Expense Dashboard Summary
+                        Food Management System — All Expenses Report
                     </div>
                     <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Generated: {printTimestamp}</div>
                 </div>
                 <div className='home-grid-db'>
-                    <GridItem title="Today's Expense">
+                    {/* Print-only Total Expense quadrant (hidden on screen) */}
+                    <GridItem title="Total Expense" className="dashboard-print-only all-exp-card-total">
+                        <div className="dashboard-print-only" style={{ width: '100%', textAlign: 'center' }}>
+                            <div className="dashboard-print-only all-exp-print-heading">Total Expense</div>
+                            <div className="all-exp-total-amount">₹{monthlyTotal.toLocaleString('en-IN')}</div>
+                            <div className="all-exp-total-subtitle">
+                                {monthlyTotal === 0 ? 'No expenses recorded this month' : 'This Month Total'}
+                            </div>
+                        </div>
+                    </GridItem>
+                    <GridItem title="Today's Expense" className="no-print">
                         <div className="no-print" style={{ width: '100%' }}>
                             <DashboardPieChart data={barGraphData} emptyLabel="No expenses recorded today" showPurchaseLink />
                         </div>
@@ -229,19 +252,25 @@ function DashBoard() {
                             {renderPrintDonut(barGraphData, 'No expenses recorded today')}
                         </div>
                     </GridItem>
-                    <GridItem title="Monthly Expense">
+                    <GridItem title="Monthly Expense" className="all-exp-card-category">
                         <div className="no-print" style={{ width: '100%' }}>
                             <DashboardPieChart data={pieChartData} emptyLabel="No expenses recorded this month" showPurchaseLink />
                         </div>
-                        <div className="dashboard-print-only" style={{ width: '100%' }}>
-                            {renderPrintDonut(pieChartData, 'No expenses recorded this month', { groupSmall: true })}
+                        <div className="dashboard-print-only all-exp-category-body" style={{ width: '100%' }}>
+                            <div className="dashboard-print-only all-exp-print-heading">Expense by Category</div>
+                            <div ref={preserveMeetAspect} className="all-exp-donut-wrap">
+                                {renderPrintDonut(pieChartData, 'No expenses recorded this month', { groupSmall: true })}
+                            </div>
                         </div>
                     </GridItem>
-                    <GridItem title="Week's Expense">
-                        <div style={{ width: '100%' }}>
+                    <GridItem title="Week's Expense" className="all-exp-card-week">
+                        <div ref={preserveMeetAspect} className="all-exp-trend-wrap" style={{ width: '100%' }}>
+                            <div className="dashboard-print-only all-exp-print-heading">Expense Trend</div>
                             <DashboardLineChart data={lineChartData} />
-                            <div className="dashboard-print-only weekly-summary-table" style={{ marginTop: 10 }}>
-                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10.5px' }}>
+                        </div>
+                            <div className="dashboard-print-only weekly-summary-table all-exp-table-wrap" style={{ marginTop: 10 }}>
+                                <div className="dashboard-print-only all-exp-print-heading">Expense Table</div>
+                                <table className="all-exp-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10.5px' }}>
                                     <thead>
                                         <tr style={{ background: '#0f4c6c', color: '#ffffff' }}>
                                             <th style={{ padding: '3px 6px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Date</th>
@@ -266,7 +295,6 @@ function DashBoard() {
                                     </tbody>
                                 </table>
                             </div>
-                        </div>
                     </GridItem>
                 </div>
             </div>
@@ -281,19 +309,19 @@ function DashBoard() {
                         </div>
                         <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Generated: {printTimestamp}</div>
                     </div>
-                    <div className="weekly-print-cards-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 14, alignItems: 'stretch', width: '100%', marginBottom: 12 }}>
-                        <div className="weekly-print-card" style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
+                    <div className="weekly-print-grid">
+                        <div className="weekly-print-card weekly-print-card-total" style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
                             <div style={{ fontWeight: 700, color: '#0f4c6c', fontSize: '1rem', marginBottom: 6 }}>Weekly Total</div>
                             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                                 <div className="weekly-print-total-amount" style={{ fontSize: '2rem', fontWeight: 800, color: '#164863' }}>
                                     ₹{weeklyTotal.toLocaleString('en-IN')}
                                 </div>
-                                <div style={{ fontSize: '0.82rem', color: '#64748b', marginTop: 6 }}>
+                                <div className="weekly-print-total-subtitle" style={{ fontSize: '0.82rem', color: '#64748b', marginTop: 6 }}>
                                     {weeklyTotal === 0 ? 'No expenses recorded in the last 7 days' : 'Last 7 Days Total'}
                                 </div>
                             </div>
                         </div>
-                        <div className="weekly-print-card" style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
+                        <div ref={preserveMeetAspect} className="weekly-print-card weekly-print-card-category" style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
                             <div style={{ fontWeight: 700, color: '#0f4c6c', fontSize: '1rem', marginBottom: 6 }}>Weekly Expense by Category</div>
                             {weeklyCategoryData.length === 0 ? (
                                 <div style={{ color: '#64748b', fontSize: '0.85rem', marginTop: 40 }}>No expenses recorded in the last 7 days</div>
@@ -341,7 +369,7 @@ function DashBoard() {
                                                 ))}
                                             </Pie>
                                         </PieChart>
-                                        <div style={{
+                                        <div className="weekly-print-pie-center" style={{
                                             position: 'absolute',
                                             inset: 0,
                                             display: 'flex',
@@ -371,7 +399,7 @@ function DashBoard() {
                                 </>
                             )}
                         </div>
-                        <div className="weekly-print-card" style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
+                        <div ref={preserveMeetAspect} className="weekly-print-card weekly-print-card-line" style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
                             <div style={{ fontWeight: 700, color: '#0f4c6c', fontSize: '1rem', marginBottom: 6 }}>Week's Expense</div>
                             <LineChart
                                 width={300}
@@ -395,7 +423,9 @@ function DashBoard() {
                                 />
                             </LineChart>
                         </div>
-                    </div>
+                        <div className="weekly-print-card weekly-print-card-table" style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
+                            <div style={{ fontWeight: 700, color: '#0f4c6c', fontSize: '1rem', marginBottom: 6 }}>7-Day Expense Table</div>
+                            <div className="weekly-print-table-wrap">
                     <table className="weekly-print-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
                         <thead>
                             <tr style={{ background: '#0f4c6c', color: '#ffffff' }}>
@@ -420,6 +450,9 @@ function DashBoard() {
                             </tr>
                         </tbody>
                     </table>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
             {attendanceData && (
@@ -472,9 +505,9 @@ function DashBoard() {
     );
 }
 
-function GridItem({ title, action, children }) {
+function GridItem({ title, action, children, className = '' }) {
     return (
-        <div className="grid-item-db">
+        <div className={className ? `grid-item-db ${className}` : 'grid-item-db'}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, width: '100%', flexWrap: 'wrap' }}>
                 <h3 className="grid-item-db-title">{title}</h3>
                 {action}

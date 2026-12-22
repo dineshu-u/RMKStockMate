@@ -230,77 +230,161 @@
     padding: 3px 6px !important;
   }
 
-  /* Weekly Report print only: compact layout so title + cards + table
-     fit on ONE landscape page (page margins stay 8mm via the Weekly
-     ReactToPrint pageStyle). Every rule is scoped to
+  /* Weekly Report print only: full-page balanced 2x2 grid.
+     Header on top, then Row 1 (~44%: Weekly Total | by Category) and
+     Row 2 (~56%: line chart | 7-day table), filling the single
+     landscape page (8mm margins via the Weekly ReactToPrint
+     pageStyle -> 194mm printable height; container is 193mm so
+     rounding never spills to page 2). Every rule is scoped to
      .print-weekly-report, which exists only on the standalone Weekly
-     container — "Print All Expenses" (.dashboard-print-area) is
-     untouched. On-screen sizes come from inline styles, which these
-     print-only !important rules override only when printing. */
+     container — "Print All Expenses" (.dashboard-print-area) and the
+     on-screen Dashboard are untouched (these !important rules apply
+     only inside @media print, overriding the hidden container's
+     inline sizes in the print clone). */
   .print-weekly-report {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 193mm !important;
     padding: 0 !important;
     margin: 0 !important;
-    font-size: 10px !important;
-    line-height: 1.25 !important;
+    font-size: 12px !important;
+    line-height: 1.3 !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
 
   .print-weekly-report .weekly-print-header {
-    margin-bottom: 6px !important;
+    flex: none !important;
+    margin-bottom: 10px !important;
   }
 
   .print-weekly-report .weekly-print-header h2 {
-    font-size: 16px !important;
+    font-size: 20px !important;
     line-height: 1.2 !important;
     margin: 0 !important;
   }
 
-  .print-weekly-report .weekly-print-header > div {
-    font-size: 11px !important;
-    line-height: 1.25 !important;
+  .print-weekly-report .weekly-print-header > div:first-of-type {
+    font-size: 13px !important;
+    line-height: 1.3 !important;
   }
 
-  .print-weekly-report .weekly-print-cards-row {
-    gap: 8px !important;
-    margin-bottom: 8px !important;
+  .print-weekly-report .weekly-print-header > div:last-of-type {
+    font-size: 11px !important;
+    line-height: 1.3 !important;
+  }
+
+  /* 2 rows x 2 cols filling all remaining page height */
+  .print-weekly-report .weekly-print-grid {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-template-rows: 44fr 56fr !important;
+    gap: 10px !important;
+    width: 100% !important;
   }
 
   .print-weekly-report .weekly-print-card {
-    padding: 6px 8px !important;
+    padding: 10px 14px !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
 
   .print-weekly-report .weekly-print-card > div:first-child {
-    font-size: 12px !important;
-    line-height: 1.25 !important;
-    margin-bottom: 4px !important;
+    font-size: 15px !important;
+    line-height: 1.3 !important;
+    margin-bottom: 8px !important;
+    text-align: center !important;
   }
 
+  /* Row 1 left: large centered total */
   .print-weekly-report .weekly-print-total-amount {
-    font-size: 22px !important;
+    font-size: 38px !important;
     line-height: 1.15 !important;
   }
 
-  /* Line chart: 300x200 -> 250x167 (same ratio) */
+  .print-weekly-report .weekly-print-total-subtitle {
+    font-size: 13px !important;
+    line-height: 1.35 !important;
+  }
+
+  /* Row 1 right: donut left, legend right, inside the category card */
+  .print-weekly-report .weekly-print-card-category {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-content: flex-start !important;
+  }
+
+  .print-weekly-report .weekly-print-card-category > div:first-child {
+    width: 100% !important;
+  }
+
+  .print-weekly-report .weekly-print-pie {
+    width: 190px !important;
+    height: 190px !important;
+    margin: 0 !important;
+    flex: none !important;
+  }
+
+  .print-weekly-report .weekly-print-pie-center span:first-child {
+    font-size: 10px !important;
+  }
+
+  .print-weekly-report .weekly-print-pie-center span:last-child {
+    font-size: 16px !important;
+  }
+
+  .print-weekly-report .weekly-print-legend {
+    flex: 1 !important;
+    min-width: 0 !important;
+    align-self: center !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    margin: 0 !important;
+    padding-left: 16px !important;
+  }
+
+  /* Row 2 left: line chart scaled up to fill the card. Native chart is
+     300x200 (3:2 viewBox); the SVG carries
+     preserveAspectRatio="xMidYMid meet" (set in Dashboard.jsx), so the
+     468x312 box (same 3:2 ratio) scales proportionally, centered,
+     never stretched or clipped. */
   .print-weekly-report .weekly-print-card .recharts-wrapper {
-    width: 250px !important;
-    height: 167px !important;
+    width: 468px !important;
+    height: 312px !important;
+    max-width: 100% !important;
     margin: 0 auto !important;
   }
 
   .print-weekly-report .weekly-print-card svg.recharts-surface {
-    width: 250px !important;
-    height: 167px !important;
+    width: 468px !important;
+    height: 312px !important;
     max-width: 100% !important;
   }
 
+  /* Donut stays square (declared after the generic chart rules above
+     so the pie wins inside the category card); its 200x200 viewBox
+     scales with preserveAspectRatio="xMidYMid meet" as well. */
+  .print-weekly-report .weekly-print-pie .recharts-wrapper {
+    width: 190px !important;
+    height: 190px !important;
+    margin: 0 !important;
+  }
+
+  .print-weekly-report .weekly-print-pie svg.recharts-surface {
+    width: 190px !important;
+    height: 190px !important;
+  }
+
   /* No legend overlay on the Weekly line chart: the card title already
-     labels this single-series chart, and a cloned legend icon loses its
-     inline size in the print iframe (giant dark-blue glyph). Hidden
-     outright, with any legend icon hard-capped as a fallback. Scoped to
-     .print-weekly-report only — Print All Expenses is unaffected. */
+     labels this single-series chart, and a cloned legend icon loses
+     its inline size in the print iframe (giant dark-blue glyph).
+     Hidden outright, with any legend icon hard-capped as a fallback.
+     Scoped to .print-weekly-report only — Print All Expenses (and its
+     DashboardLineChart legend) is unaffected. */
   .print-weekly-report .recharts-legend-wrapper {
     display: none !important;
   }
@@ -314,42 +398,268 @@
     position: static !important;
   }
 
-  /* Donut: 200x200 -> 150x150 (declared after the generic chart rules
-     above so the pie wins inside the category card) */
-  .print-weekly-report .weekly-print-pie {
-    width: 150px !important;
-    height: 150px !important;
-    margin: 0 auto !important;
-  }
-
-  .print-weekly-report .weekly-print-pie .recharts-wrapper {
-    width: 150px !important;
-    height: 150px !important;
-    margin: 0 auto !important;
-  }
-
-  .print-weekly-report .weekly-print-pie svg.recharts-surface {
-    width: 150px !important;
-    height: 150px !important;
-  }
-
-  .print-weekly-report .weekly-print-legend {
-    font-size: 9px !important;
-    line-height: 1.3 !important;
-    margin-top: 2px !important;
+  /* Row 2 right: table stretches evenly over the full card height */
+  .print-weekly-report .weekly-print-table-wrap {
+    flex: 1 !important;
+    min-height: 0 !important;
+    display: flex !important;
+    width: 100% !important;
   }
 
   .print-weekly-report .weekly-print-table {
-    font-size: 9.5px !important;
-    line-height: 1.25 !important;
+    flex: 1 !important;
+    width: 100% !important;
+    height: 100% !important;
+    font-size: 13.5px !important;
+    line-height: 1.35 !important;
   }
 
   .print-weekly-report .weekly-print-table th,
   .print-weekly-report .weekly-print-table td {
-    padding: 2px 6px !important;
+    padding: 7px 12px !important;
   }
 
   .print-weekly-report .weekly-print-table tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Print All Expenses only: same balanced full-page 2x2 grid as the
+     Weekly Report. Every rule is scoped to .print-all-expenses-report
+     (the .dashboard-print-area container), so the Weekly Report print
+     (.print-weekly-report) and the on-screen Dashboard are untouched:
+     the extra Total card / headings are .dashboard-print-only (hidden
+     on screen), the Today card is .no-print in print, and the Week
+     card dissolves via display:contents so its trend chart and table
+     become the bottom quadrants. 8mm page margins (pageStyle) ->
+     194mm printable height; container is 193mm. */
+  .dashboard-print-area.print-all-expenses-report {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 193mm !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-all-expenses-report .all-exp-header {
+    flex: none !important;
+    margin-bottom: 10px !important;
+  }
+
+  .print-all-expenses-report .all-exp-header h2 {
+    font-size: 20px !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
+  }
+
+  .print-all-expenses-report .all-exp-header > div:first-of-type {
+    font-size: 13px !important;
+    line-height: 1.3 !important;
+  }
+
+  .print-all-expenses-report .all-exp-header > div:last-of-type {
+    font-size: 11px !important;
+    line-height: 1.3 !important;
+  }
+
+  /* 2 rows x 2 cols filling all remaining page height */
+  .print-all-expenses-report .home-grid-db {
+    flex: 1 !important;
+    min-height: 0 !important;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-template-rows: 44fr 56fr !important;
+    grid-template-areas: "total category" "trend table" !important;
+    gap: 10px !important;
+    align-items: stretch !important;
+    width: 100% !important;
+  }
+
+  .print-all-expenses-report .grid-item-db {
+    padding: 10px 14px !important;
+    font-size: 12px !important;
+    line-height: 1.3 !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  /* Screen card titles are replaced by print-only quadrant headings */
+  .print-all-expenses-report .grid-item-db-title {
+    display: none !important;
+  }
+
+  .print-all-expenses-report .all-exp-print-heading {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    color: #0f4c6c !important;
+    line-height: 1.3 !important;
+    text-align: center !important;
+    margin-bottom: 8px !important;
+  }
+
+  /* Row 1 left: Total Expense (print-only card) */
+  .print-all-expenses-report .all-exp-card-total {
+    grid-area: total !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  .print-all-expenses-report .all-exp-total-amount {
+    font-size: 38px !important;
+    font-weight: 800 !important;
+    color: #164863 !important;
+    line-height: 1.15 !important;
+    text-align: center !important;
+  }
+
+  .print-all-expenses-report .all-exp-total-subtitle {
+    font-size: 13px !important;
+    color: #64748b !important;
+    line-height: 1.35 !important;
+    text-align: center !important;
+    margin-top: 6px !important;
+  }
+
+  /* Row 1 right: donut left, legend right, inside the category card */
+  .print-all-expenses-report .all-exp-card-category {
+    grid-area: category !important;
+  }
+
+  .print-all-expenses-report .all-exp-category-body {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-content: flex-start !important;
+  }
+
+  .print-all-expenses-report .all-exp-category-body .all-exp-print-heading {
+    width: 100% !important;
+  }
+
+  .print-all-expenses-report .all-exp-donut-wrap {
+    display: flex !important;
+    width: 100% !important;
+    align-items: center !important;
+  }
+
+  .print-all-expenses-report .all-exp-donut-wrap > div:last-child {
+    flex: 1 !important;
+    min-width: 0 !important;
+    width: auto !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    margin: 0 !important;
+    padding-left: 16px !important;
+  }
+
+  .print-all-expenses-report .all-exp-donut-wrap > div:first-child {
+    width: 190px !important;
+    height: 190px !important;
+    flex: none !important;
+    margin: 0 !important;
+  }
+
+  .print-all-expenses-report .all-exp-donut-wrap .recharts-wrapper {
+    width: 190px !important;
+    height: 190px !important;
+    margin: 0 !important;
+  }
+
+  .print-all-expenses-report .all-exp-donut-wrap svg.recharts-surface {
+    width: 190px !important;
+    height: 190px !important;
+  }
+
+  /* Row 2: the Week card dissolves so chart + table are quadrants */
+  .print-all-expenses-report .all-exp-card-week {
+    display: contents !important;
+  }
+
+  .print-all-expenses-report .all-exp-card-week > div:first-child {
+    display: none !important;
+  }
+
+  .print-all-expenses-report .all-exp-trend-wrap {
+    grid-area: trend !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 10px !important;
+    background: #ffffff !important;
+    padding: 10px 14px !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-all-expenses-report .all-exp-table-wrap {
+    grid-area: table !important;
+    display: flex !important;
+    flex-direction: column !important;
+    margin-top: 0 !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 10px !important;
+    background: #ffffff !important;
+    padding: 10px 14px !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Trend chart fills its card; the SVG surface carries
+     preserveAspectRatio="xMidYMid meet" (set in Dashboard.jsx), so
+     scaling from the screen-measured size is proportional and
+     centered — never stretched, never clipped. No legend overlay in
+     print (the giant cloned legend icon), icon hard-capped fallback.
+     Scoped here only: the on-screen chart keeps its legend. */
+  .print-all-expenses-report .all-exp-trend-wrap .recharts-responsive-container {
+    height: 300px !important;
+    width: 100% !important;
+  }
+
+  .print-all-expenses-report .all-exp-trend-wrap .recharts-wrapper {
+    margin: 0 auto !important;
+  }
+
+  .print-all-expenses-report .all-exp-trend-wrap svg.recharts-surface {
+    width: 468px !important;
+    height: 312px !important;
+    max-width: 100% !important;
+  }
+
+  .print-all-expenses-report .recharts-legend-wrapper {
+    display: none !important;
+  }
+
+  .print-all-expenses-report .recharts-legend-wrapper svg,
+  .print-all-expenses-report .recharts-legend-item svg {
+    width: 14px !important;
+    height: 14px !important;
+    max-width: 14px !important;
+    max-height: 14px !important;
+    position: static !important;
+  }
+
+  /* Expense table stretches evenly over its card height */
+  .print-all-expenses-report .all-exp-table {
+    flex: 1 !important;
+    width: 100% !important;
+    height: 100% !important;
+    font-size: 13.5px !important;
+    line-height: 1.35 !important;
+  }
+
+  .print-all-expenses-report .all-exp-table th,
+  .print-all-expenses-report .all-exp-table td {
+    padding: 7px 12px !important;
+  }
+
+  .print-all-expenses-report .all-exp-table tr {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
