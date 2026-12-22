@@ -61,3 +61,126 @@
     .dropbutton:focus {
     outline: none; 
     }
+
+  .dashboard-print-btn {
+    background-color: #0f4c6c;
+    color: #ffffff;
+    border: none;
+    border-radius: 6px;
+    padding: 10px 20px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 3px 8px rgba(15, 76, 108, 0.25);
+    transition: background-color 0.2s ease;
+  }
+
+  .dashboard-print-btn:hover {
+    background-color: #0a3750;
+  }
+
+  .dashboard-print-btn-weekly {
+    background-color: #139402;
+  }
+
+  .dashboard-print-btn-weekly:hover {
+    background-color: #3a900f;
+  }
+
+  .dashboard-print-only {
+    display: none;
+  }
+
+  @media print {
+    @page {
+      size: A4 landscape;
+      margin: 8mm;
+    }
+
+    .no-print {
+      display: none !important;
+    }
+
+    .dashboard-print-only {
+      display: block !important;
+    }
+
+    .dashboard-print-area .weekly-only-header {
+      display: none !important;
+    }
+
+    .grid-item-db a {
+      display: none !important;
+    }
+
+    .home-grid-db {
+      display: grid !important;
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+      gap: 14px !important;
+      align-items: stretch !important;
+      width: 100% !important;
+    }
+
+    .grid-item-db {
+      min-width: 0 !important;
+      overflow: hidden !important;
+      height: auto !important;
+      border-radius: 10px !important;
+      border: 1px solid #cbd5e1 !important;
+      padding: 10px !important;
+      justify-content: center !important;
+      font-size: 11px !important;
+      line-height: 1.35 !important;
+    }
+
+    .grid-item-db-title {
+      font-size: 1rem !important;
+      margin: 0 0 6px !important;
+    }
+
+    /* Expand scrollable Monthly Expense legend so all categories print */
+    .grid-item-db * {
+      max-height: none !important;
+      overflow: visible !important;
+    }
+
+    .recharts-responsive-container {
+      height: 190px !important;
+    }
+
+    /* Full-width centered chart & matching table for standalone Weekly Expense print */
+    .weekly-print-area {
+      width: 100% !important;
+      max-width: 100% !important;
+      margin: 0 auto !important;
+    }
+
+    .weekly-print-area .recharts-wrapper {
+      margin: 0 auto 12px auto !important;
+    }
+
+    .weekly-print-area .weekly-screen-chart {
+      display: none !important;
+    }
+
+    .weekly-print-area .weekly-print-chart {
+      display: flex !important;
+      justify-content: center !important;
+      margin: 0 auto 4px auto !important;
+    }
+
+    .weekly-print-area .recharts-wrapper > svg.recharts-surface {
+      max-width: 100% !important;
+    }
+
+    .weekly-print-area .weekly-summary-table table {
+      width: 100% !important;
+      margin: 0 auto !important;
+      font-size: 10.5px !important;
+    }
+
+    .weekly-print-area .weekly-summary-table th,
+    .weekly-print-area .weekly-summary-table td {
+      padding: 3px 6px !important;
+    }
+  }
