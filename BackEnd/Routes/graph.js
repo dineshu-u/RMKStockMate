@@ -34,8 +34,8 @@ router.get('/last-7-days', (req, res) => {
 
         // Map the results to the response format safely
         results.forEach(row => {
-            const dateStr = typeof row.date === 'string' 
-                ? row.date 
+            const dateStr = typeof row.date === 'string'
+                ? row.date
                 : new Date(row.date).toISOString().split('T')[0];
             const day = dateStr.split('-')[2];
             const dateIndex = resultsMap.findIndex(item => item.date === day);
@@ -52,7 +52,7 @@ const getCurrentMonthRange = () => {
     const today = new Date();
     const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
     const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-    
+
     return {
         start: firstDay.toISOString().split('T')[0],  // Format YYYY-MM-DD
         end: lastDay.toISOString().split('T')[0]      // Format YYYY-MM-DD
@@ -111,6 +111,33 @@ router.get('/category-amount-today', (req, res) => {
             value: Math.floor(row.totalAmount) // "value" corresponds to the total amount spent
         }));
         console.log(formattedResults);
+        res.json(formattedResults);
+    });
+});
+
+router.get('/category-amount-last-7-days', (req, res) => {
+    const last7Days = getLast7Days();
+    const query = `
+        SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized') AS category, SUM(amount) AS totalAmount
+        FROM purchase
+        WHERE DATE_FORMAT(date, '%Y-%m-%d') IN (?)
+        GROUP BY COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized')
+        ORDER BY totalAmount DESC
+    `;
+
+    db.query(query, [last7Days], (error, results) => {
+        if (error) {
+            console.error('Database error in /category-amount-last-7-days:', error);
+            return res.status(500).json({ error: 'Database error' });
+        }
+
+        const formattedResults = results
+            .map(row => ({
+                name: row.category,
+                value: Number(row.totalAmount || 0)
+            }))
+            .filter(row => row.value > 0);
+
         res.json(formattedResults);
     });
 });
