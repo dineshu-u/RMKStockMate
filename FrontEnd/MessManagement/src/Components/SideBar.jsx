@@ -9,8 +9,7 @@ import add from '../assets/add.png';
 import menu from '../assets/menu.png';
 import view from '../assets/view.png';
 import dashboard from '../assets/dashboard.png';
-import vendor from '../assets/vendor.png';
-import { FaUserCheck, FaClipboardList } from 'react-icons/fa';
+import { FaUserCheck, FaClipboardList, FaStore } from 'react-icons/fa';
 const SidebarContainer = styled.div`
   background-color: white;
   /* Sticky below the navbar: stays put while the main page scrolls as the
@@ -87,6 +86,11 @@ const SidebarItem = styled.li`
   /* Icon shrinks a touch on the narrow sidebar so long labels still fit. */
   @media (max-width: 1100px) {
     a img {
+      width: 24px;
+      height: 24px;
+    }
+
+    a svg {
       width: 24px;
       height: 24px;
     }
@@ -168,7 +172,7 @@ const SideBar = () => {
         </SidebarItem>
         <SidebarItem className={isActive('/dashboard/vendors')}>
           <Link to="vendors">
-            <img src={vendor} alt="Vendor Details" />
+            <FaStore size={30} color="currentColor" />
            Vendor Details
           </Link>
         </SidebarItem>
