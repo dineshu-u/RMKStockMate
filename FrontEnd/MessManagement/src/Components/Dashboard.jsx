@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import ReactToPrint from 'react-to-print';
 import './Dashboard.css';
 import DashboardLineChart from './DashboardLineChart';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, PieChart, Pie, Cell } from 'recharts';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
 import { formatINRShort, sortWeeklyData } from '../utils/dashboardFormat';
 import DashboardPieChart from './DashboardPieChart';
 import dayjs from 'dayjs';
@@ -273,19 +273,19 @@ function DashBoard() {
 
             {/* Dedicated standalone Print Weekly Expense container (never nested inside Print All Expenses) */}
             <div style={{ display: 'none' }}>
-                <div ref={weeklyExpenseRef} className="weekly-print-area" style={{ width: '100%', padding: '12px' }}>
-                    <div style={{ textAlign: 'center', marginBottom: 12 }}>
+                <div ref={weeklyExpenseRef} className="weekly-print-area print-weekly-report" style={{ width: '100%', padding: '12px' }}>
+                    <div className="weekly-print-header" style={{ textAlign: 'center', marginBottom: 12 }}>
                         <h2 style={{ margin: 0, color: '#0f4c6c' }}>R.M.K. Group of Institutions</h2>
                         <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#334155' }}>
                             Food Management System — Weekly Expense Report
                         </div>
                         <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Generated: {printTimestamp}</div>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 14, alignItems: 'stretch', width: '100%', marginBottom: 12 }}>
-                        <div style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
+                    <div className="weekly-print-cards-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 14, alignItems: 'stretch', width: '100%', marginBottom: 12 }}>
+                        <div className="weekly-print-card" style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
                             <div style={{ fontWeight: 700, color: '#0f4c6c', fontSize: '1rem', marginBottom: 6 }}>Weekly Total</div>
                             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                                <div style={{ fontSize: '2rem', fontWeight: 800, color: '#164863' }}>
+                                <div className="weekly-print-total-amount" style={{ fontSize: '2rem', fontWeight: 800, color: '#164863' }}>
                                     ₹{weeklyTotal.toLocaleString('en-IN')}
                                 </div>
                                 <div style={{ fontSize: '0.82rem', color: '#64748b', marginTop: 6 }}>
@@ -293,13 +293,13 @@ function DashBoard() {
                                 </div>
                             </div>
                         </div>
-                        <div style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
+                        <div className="weekly-print-card" style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
                             <div style={{ fontWeight: 700, color: '#0f4c6c', fontSize: '1rem', marginBottom: 6 }}>Weekly Expense by Category</div>
                             {weeklyCategoryData.length === 0 ? (
                                 <div style={{ color: '#64748b', fontSize: '0.85rem', marginTop: 40 }}>No expenses recorded in the last 7 days</div>
                             ) : (
                                 <>
-                                    <div style={{ position: 'relative', width: 200, height: 200 }}>
+                                    <div className="weekly-print-pie" style={{ position: 'relative', width: 200, height: 200 }}>
                                         <PieChart width={200} height={200}>
                                             <Pie
                                                 data={weeklyCategoryData}
@@ -354,7 +354,7 @@ function DashBoard() {
                                             <span style={{ fontSize: '13px', fontWeight: 800, color: '#164863' }}>₹{weeklyTotal.toLocaleString('en-IN')}</span>
                                         </div>
                                     </div>
-                                    <div style={{ width: '100%', fontSize: '10.5px', lineHeight: 1.45, marginTop: 4 }}>
+                                    <div className="weekly-print-legend" style={{ width: '100%', fontSize: '10.5px', lineHeight: 1.45, marginTop: 4 }}>
                                         {weeklyCategoryData.map((c, i) => {
                                             const pct = weeklyTotal > 0 ? ((Number(c.value) / weeklyTotal) * 100).toFixed(1) : '0.0';
                                             return (
@@ -371,7 +371,7 @@ function DashBoard() {
                                 </>
                             )}
                         </div>
-                        <div style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
+                        <div className="weekly-print-card" style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' }}>
                             <div style={{ fontWeight: 700, color: '#0f4c6c', fontSize: '1rem', marginBottom: 6 }}>Week's Expense</div>
                             <LineChart
                                 width={300}
@@ -382,7 +382,9 @@ function DashBoard() {
                                 <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
                                 <XAxis dataKey="date" tick={{ fontSize: 10 }} interval="preserveStartEnd" />
                                 <YAxis width={50} tick={{ fontSize: 10 }} tickFormatter={(v) => formatINRShort(v)} />
-                                <Legend wrapperStyle={{ fontSize: '10px' }} />
+                                {/* No <Legend>: single-series chart (card title
+                                    already says "Week's Expense") and the cloned
+                                    legend icon renders giant in print. */}
                                 <Line
                                     type="monotone"
                                     name="Expense"
@@ -394,7 +396,7 @@ function DashBoard() {
                             </LineChart>
                         </div>
                     </div>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
+                    <table className="weekly-print-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
                         <thead>
                             <tr style={{ background: '#0f4c6c', color: '#ffffff' }}>
                                 <th style={{ padding: '5px 10px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Date</th>

@@ -229,4 +229,128 @@
   .weekly-print-area .weekly-summary-table td {
     padding: 3px 6px !important;
   }
+
+  /* Weekly Report print only: compact layout so title + cards + table
+     fit on ONE landscape page (page margins stay 8mm via the Weekly
+     ReactToPrint pageStyle). Every rule is scoped to
+     .print-weekly-report, which exists only on the standalone Weekly
+     container — "Print All Expenses" (.dashboard-print-area) is
+     untouched. On-screen sizes come from inline styles, which these
+     print-only !important rules override only when printing. */
+  .print-weekly-report {
+    padding: 0 !important;
+    margin: 0 !important;
+    font-size: 10px !important;
+    line-height: 1.25 !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-weekly-report .weekly-print-header {
+    margin-bottom: 6px !important;
+  }
+
+  .print-weekly-report .weekly-print-header h2 {
+    font-size: 16px !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
+  }
+
+  .print-weekly-report .weekly-print-header > div {
+    font-size: 11px !important;
+    line-height: 1.25 !important;
+  }
+
+  .print-weekly-report .weekly-print-cards-row {
+    gap: 8px !important;
+    margin-bottom: 8px !important;
+  }
+
+  .print-weekly-report .weekly-print-card {
+    padding: 6px 8px !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-weekly-report .weekly-print-card > div:first-child {
+    font-size: 12px !important;
+    line-height: 1.25 !important;
+    margin-bottom: 4px !important;
+  }
+
+  .print-weekly-report .weekly-print-total-amount {
+    font-size: 22px !important;
+    line-height: 1.15 !important;
+  }
+
+  /* Line chart: 300x200 -> 250x167 (same ratio) */
+  .print-weekly-report .weekly-print-card .recharts-wrapper {
+    width: 250px !important;
+    height: 167px !important;
+    margin: 0 auto !important;
+  }
+
+  .print-weekly-report .weekly-print-card svg.recharts-surface {
+    width: 250px !important;
+    height: 167px !important;
+    max-width: 100% !important;
+  }
+
+  /* No legend overlay on the Weekly line chart: the card title already
+     labels this single-series chart, and a cloned legend icon loses its
+     inline size in the print iframe (giant dark-blue glyph). Hidden
+     outright, with any legend icon hard-capped as a fallback. Scoped to
+     .print-weekly-report only — Print All Expenses is unaffected. */
+  .print-weekly-report .recharts-legend-wrapper {
+    display: none !important;
+  }
+
+  .print-weekly-report .recharts-legend-wrapper svg,
+  .print-weekly-report .recharts-legend-item svg {
+    width: 14px !important;
+    height: 14px !important;
+    max-width: 14px !important;
+    max-height: 14px !important;
+    position: static !important;
+  }
+
+  /* Donut: 200x200 -> 150x150 (declared after the generic chart rules
+     above so the pie wins inside the category card) */
+  .print-weekly-report .weekly-print-pie {
+    width: 150px !important;
+    height: 150px !important;
+    margin: 0 auto !important;
+  }
+
+  .print-weekly-report .weekly-print-pie .recharts-wrapper {
+    width: 150px !important;
+    height: 150px !important;
+    margin: 0 auto !important;
+  }
+
+  .print-weekly-report .weekly-print-pie svg.recharts-surface {
+    width: 150px !important;
+    height: 150px !important;
+  }
+
+  .print-weekly-report .weekly-print-legend {
+    font-size: 9px !important;
+    line-height: 1.3 !important;
+    margin-top: 2px !important;
+  }
+
+  .print-weekly-report .weekly-print-table {
+    font-size: 9.5px !important;
+    line-height: 1.25 !important;
+  }
+
+  .print-weekly-report .weekly-print-table th,
+  .print-weekly-report .weekly-print-table td {
+    padding: 2px 6px !important;
+  }
+
+  .print-weekly-report .weekly-print-table tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
 }
