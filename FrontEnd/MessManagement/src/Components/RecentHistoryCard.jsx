@@ -19,14 +19,20 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
   const [saving, setSaving] = useState(false);
   const reqIdRef = useRef(0);
 
-  // The text search is applied client-side (see visibleRows) with the
-  // shared hierarchical + Fuse helper, so it stays instant and typo
-  // tolerant; only the precise date picker still filters server-side.
+  // Search + date are forwarded (debounced by the effect below) to the
+  // server, which filters in SQL across the full table before LIMIT, so
+  // any matching row is found — not just the latest 30. The returned rows
+  // are then ranked instantly client-side (see visibleRows) with the
+  // shared hierarchical + Fuse helper (WeakMap-cached index).
+  const trimmedSearch = search.trim();
   const fetchRecent = useCallback(async () => {
     const reqId = ++reqIdRef.current;
     setLoading(true);
     try {
-      const params = new URLSearchParams({ limit: '30' });
+      const params = new URLSearchParams({
+        limit: trimmedSearch || dateFilter ? '200' : '30',
+      });
+      if (trimmedSearch) params.set('search', trimmedSearch);
       if (dateFilter) params.set('date', dateFilter);
       const res = await axios.get(`${API_BASE}/${mode}/recent?${params.toString()}`);
       if (reqId === reqIdRef.current) {
@@ -41,7 +47,7 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
         setLoading(false);
       }
     }
-  }, [mode, dateFilter]);
+  }, [mode, dateFilter, trimmedSearch]);
 
   // Rows plus a composed search text (formatted date and, for dispatch,
   // the campus breakdown) so date/campus words hit the helper's

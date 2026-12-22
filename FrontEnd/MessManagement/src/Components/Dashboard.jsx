@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactToPrint from 'react-to-print';
 import './Dashboard.css';
 import DashboardLineChart from './DashboardLineChart';
@@ -8,6 +8,7 @@ import DashboardPieChart from './DashboardPieChart';
 import dayjs from 'dayjs';
 import { authFetchHeaders } from '../utils/auth';
 import VendorExpiryModal from './VendorExpiryModal';
+import { STOCK_UPDATED_EVENT } from '../utils/liveStock';
 function DashBoard() {
     const [barGraphData, setBarGraphData] = useState([]);
     const [pieChartData, setPieChartData] = useState([]);
@@ -140,67 +141,48 @@ function DashBoard() {
 
 
 
-    useEffect(() => {
+    const fetchDashboardData = useCallback(async () => {
+        const baseUrl = import.meta.env.VITE_RMK_MESS_URL;
+        const load = (path, setData, errorLabel = 'Error fetching line chart data:') =>
+            fetch(`${baseUrl}${path}`, { headers: authFetchHeaders() })
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error('Network response was not ok');
+                    }
+                    return response.json();
+                })
+                .then(setData)
+                .catch(error => console.error(errorLabel, error));
 
-        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/graph/category-amount-today`, { headers: authFetchHeaders() })
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error('Network response was not ok');
-                }
-                return response.json();
-            })
-            .then(data => setBarGraphData(data))
-            .catch(error => console.error('Error fetching line chart data:', error));
+        await Promise.allSettled([
+            load('/graph/category-amount-today', setBarGraphData),
+            load('/graph/category-amount-current-month', setPieChartData),
+            load('/graph/last-7-days', setLineChartData),
+            load('/graph/category-amount-last-7-days', setWeeklyCategoryData, 'Error fetching weekly category data:'),
+            load(`/attendance/report/daily?date=${dayjs().format('YYYY-MM-DD')}`, setAttendanceData, 'Error fetching attendance summary:'),
+        ]);
     }, []);
 
     useEffect(() => {
-        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/graph/category-amount-current-month`, { headers: authFetchHeaders() })
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error('Network response was not ok');
-                }
-                return response.json();
-            })
-            .then(data => setPieChartData(data))
-            .catch(error => console.error('Error fetching line chart data:', error));
-    }, []);
+        fetchDashboardData();
+    }, [fetchDashboardData]);
 
+    // Refresh automatically when stock changes elsewhere: Purchase/Dispatch
+    // dispatch 'stockmate:stock-updated' after successful writes.
     useEffect(() => {
-        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/graph/last-7-days`, { headers: authFetchHeaders() })
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error('Network response was not ok');
-                }
-                return response.json();
-            })
-            .then(data => setLineChartData(data))
-            .catch(error => console.error('Error fetching line chart data:', error));
-    }, []);
+        const onStockUpdated = () => fetchDashboardData();
+        window.addEventListener(STOCK_UPDATED_EVENT, onStockUpdated);
+        return () => window.removeEventListener(STOCK_UPDATED_EVENT, onStockUpdated);
+    }, [fetchDashboardData]);
 
-    useEffect(() => {
-        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/graph/category-amount-last-7-days`, { headers: authFetchHeaders() })
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error('Network response was not ok');
-                }
-                return response.json();
-            })
-            .then(data => setWeeklyCategoryData(data))
-            .catch(error => console.error('Error fetching weekly category data:', error));
-    }, []);
+    // react-to-print awaits onBeforeGetContent before cloning the content
+    // node for printing. Refetch there (and yield a tick so React commits
+    // the fresh data) so printed reports are never stale.
+    const refetchBeforePrint = async () => {
+        await fetchDashboardData();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    };
 
-
-    useEffect(() => {
-        fetch(`${import.meta.env.VITE_RMK_MESS_URL}/attendance/report/daily?date=${dayjs().format('YYYY-MM-DD')}`, { headers: authFetchHeaders() })
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error('Network response was not ok');
-                }
-                return response.json();
-            })
-            .then(data => setAttendanceData(data))
-            .catch(error => console.error('Error fetching attendance summary:', error));
-    }, []);
 
     return (
         <div>
@@ -213,6 +195,7 @@ function DashBoard() {
                         </button>
                     )}
                     content={() => allExpensesRef.current}
+                    onBeforeGetContent={() => refetchBeforePrint()}
                     pageStyle="@page { size: landscape; margin: 8mm; }"
                 />
                 <ReactToPrint
@@ -222,6 +205,7 @@ function DashBoard() {
                         </button>
                     )}
                     content={() => weeklyExpenseRef.current}
+                    onBeforeGetContent={() => refetchBeforePrint()}
                     pageStyle="@page { size: landscape; margin: 8mm; }"
                 />
             </div>

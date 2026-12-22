@@ -95,14 +95,18 @@ router.post('/updateDispatch', async (req, res) => {
 // GET /dispatch/recent?limit=30&search=&date=
 router.get('/recent', async (req, res) => {
   try {
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 200);
     const search = String(req.query.search || '').trim();
     const date = String(req.query.date || '').trim();
+    // Filtered queries scan the whole table in SQL (below, before LIMIT):
+    // always use the max page so every match for that item/day is
+    // returned, not just the latest 30 rows.
+    const requestedLimit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 200);
+    const limit = (search || date) ? 200 : requestedLimit;
     const where = [];
     const params = [];
     if (search) {
-      where.push('(item LIKE ? OR category LIKE ?)');
-      params.push(`%${search}%`, `%${search}%`);
+      where.push("(item LIKE ? OR category LIKE ? OR DATE_FORMAT(date, '%Y-%m-%d') LIKE ? OR DATE_FORMAT(date, '%d-%m-%Y') LIKE ?)");
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
     }
     if (date) {
       where.push("DATE_FORMAT(date, '%Y-%m-%d') = ?");

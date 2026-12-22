@@ -49,7 +49,7 @@ describe('RecentHistoryCard fuzzy search (shared itemSearch helper)', () => {
     expect(visibleItems()).toEqual(['CHICKEN', 'RICE', 'ONION']);
   });
 
-  it('typo "chiken" still finds CHICKEN (Fuse fallback) without re-fetching from the server', async () => {
+  it('typo "chiken" still finds CHICKEN instantly (Fuse fallback), then a debounced server re-search fires', async () => {
     const user = userEvent.setup({ delay: null });
     render(<RecentHistoryCard mode="purchase" items={[]} />);
     await screen.findByText('2026-12-01');
@@ -58,12 +58,16 @@ describe('RecentHistoryCard fuzzy search (shared itemSearch helper)', () => {
     const input = screen.getByLabelText('Search recent history');
     await user.type(input, 'chiken');
 
+    // Instant client-side ranking over already-loaded rows.
     await waitFor(() => expect(visibleItems()).toEqual(['CHICKEN']));
-    // Give any (incorrect) server re-search a chance to fire.
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(axios.get.mock.calls.length).toBe(callsBefore);
+    // The debounced (250ms) server search then refetches across the full
+    // table with the raised limit, so matches beyond the latest 30 are found.
+    await waitFor(() => expect(axios.get.mock.calls.length).toBeGreaterThan(callsBefore));
     const urls = axios.get.mock.calls.map(([url]) => String(url));
-    expect(urls.every((url) => !url.includes('search='))).toBe(true);
+    expect(urls.at(-1)).toContain('/purchase/recent?');
+    expect(urls.at(-1)).toContain('search=chiken');
+    expect(urls.at(-1)).toContain('limit=200');
+    expect(visibleItems()).toEqual(['CHICKEN']);
   });
 
   it('matches by category, then by raw and formatted date', async () => {

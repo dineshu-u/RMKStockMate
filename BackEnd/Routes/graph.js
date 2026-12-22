@@ -2,6 +2,16 @@ const express = require('express');
 const db = require('../db'); // Ensure your db configuration is correct
 const router = express.Router();
 
+// Format a Date as YYYY-MM-DD in LOCAL time. Never use toISOString() here:
+// it converts to UTC first, shifting IST dates a day back (Dec 1 local
+// midnight = Nov 30 18:30 UTC), so month/today ranges were off by one day.
+function formatLocalYMD(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 const getLast7Days = () => {
     const today = new Date();
     const last7Days = [];
@@ -10,7 +20,7 @@ const getLast7Days = () => {
     for (let i = 6; i >= 0; i--) {
         const date = new Date(today);
         date.setDate(today.getDate() - i);
-        last7Days.push(date.toISOString().split('T')[0]);
+        last7Days.push(formatLocalYMD(date));
     }
     return last7Days;
 };
@@ -36,7 +46,7 @@ router.get('/last-7-days', (req, res) => {
         results.forEach(row => {
             const dateStr = typeof row.date === 'string'
                 ? row.date
-                : new Date(row.date).toISOString().split('T')[0];
+                : formatLocalYMD(new Date(row.date));
             const day = dateStr.split('-')[2];
             const dateIndex = resultsMap.findIndex(item => item.date === day);
             if (dateIndex !== -1) {
@@ -54,8 +64,8 @@ const getCurrentMonthRange = () => {
     const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
 
     return {
-        start: firstDay.toISOString().split('T')[0],  // Format YYYY-MM-DD
-        end: lastDay.toISOString().split('T')[0]      // Format YYYY-MM-DD
+        start: formatLocalYMD(firstDay),  // Format YYYY-MM-DD (local, no UTC shift)
+        end: formatLocalYMD(lastDay)      // Format YYYY-MM-DD (local, no UTC shift)
     };
 };
 
@@ -86,7 +96,7 @@ router.get('/category-amount-current-month', (req, res) => {
 });
 const getTodayDate = () => {
     const today = new Date();
-    return today.toISOString().split('T')[0];  // Format: YYYY-MM-DD
+    return formatLocalYMD(today);  // Format: YYYY-MM-DD (local, no UTC shift)
 };
 
 router.get('/category-amount-today', (req, res) => {
@@ -143,4 +153,9 @@ router.get('/category-amount-last-7-days', (req, res) => {
 });
 
 module.exports = router;
+// Exported for tests/manual verification of the local-date ranges.
+module.exports.formatLocalYMD = formatLocalYMD;
+module.exports.getCurrentMonthRange = getCurrentMonthRange;
+module.exports.getTodayDate = getTodayDate;
+module.exports.getLast7Days = getLast7Days;
 
