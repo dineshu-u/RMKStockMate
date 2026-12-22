@@ -36,7 +36,17 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
       if (dateFilter) params.set('date', dateFilter);
       const res = await axios.get(`${API_BASE}/${mode}/recent?${params.toString()}`);
       if (reqId === reqIdRef.current) {
-        setRows(Array.isArray(res.data) ? res.data : []);
+        const data = Array.isArray(res.data) ? res.data : [];
+        setRows((prevRows) => {
+          // Fuse fallback: the server's exact LIKE finds nothing for a
+          // typo (e.g. "chiken"), so keep the already-loaded rows and let
+          // visibleRows' existing searchItems/Fuse ranking filter them,
+          // instead of clearing the list. A date pick still narrows them.
+          if (trimmedSearch && data.length === 0) {
+            return dateFilter ? prevRows.filter((r) => r.date === dateFilter) : prevRows;
+          }
+          return data;
+        });
       }
     } catch (err) {
       if (reqId === reqIdRef.current) {
