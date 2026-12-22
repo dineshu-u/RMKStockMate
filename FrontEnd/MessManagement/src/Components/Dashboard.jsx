@@ -27,7 +27,12 @@ function DashBoard() {
             : [];
         const total = list.reduce((sum, d) => sum + Number(d?.value || 0), 0);
         if (list.length === 0 || total === 0) {
-            return <div style={{ color: '#64748b', fontSize: '0.85rem', marginTop: 40, textAlign: 'center' }}>{emptyLabel}</div>;
+            return (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '48px 12px', textAlign: 'center' }}>
+                    <div style={{ fontSize: '2rem', fontWeight: 800, color: '#164863', lineHeight: 1.1 }}>₹0.00</div>
+                    <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: 8 }}>{emptyLabel}</div>
+                </div>
+            );
         }
         const OTHER_COLOR = '#64748b';
         let pieData = list;
