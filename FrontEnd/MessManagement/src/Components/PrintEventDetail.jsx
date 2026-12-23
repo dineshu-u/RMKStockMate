@@ -105,6 +105,15 @@ const PrintEventDetail = () => {
         <ReactToPrint
           trigger={() => <PrintButton>Print Event Details</PrintButton>}
           content={() => eventDetailRef.current}
+          pageStyle={`
+            @page { size: A4 portrait; margin: 10mm; }
+            @media print {
+              body {
+                -webkit-print-color-adjust: exact;
+                color-adjust: exact;
+              }
+            }
+          `}
         />
         <ExportButton onClick={handleExport}>Export to Excel</ExportButton>
       </ButtonContainer>

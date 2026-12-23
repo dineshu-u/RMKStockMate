@@ -24,10 +24,55 @@ export const INSTITUTIONS = [
   'RMK Pathasala',
 ];
 
-// Existing approved meal types and item types: values already stored in
-// events.meal_details and rendered by EventDetail.jsx. Unchanged.
+// Existing approved meal types, unchanged. Item types are the Event Menu
+// sections in display order (see utils/eventMenuSections.js): Sweets on
+// top, Non-Veg/Veg in the middle, Common Items, then Desserts. Stored in
+// the meal_details JSON, so historical Veg/Non-Veg/Common rows stay valid.
 export const MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snacks', 'Beverages'];
-export const ITEM_TYPES = ['Veg', 'Non-Veg', 'Common'];
+export const ITEM_TYPES = ['Sweets', 'Non-Veg', 'Veg', 'Common', 'Desserts'];
+
+// Canonical event_items.diet_type values (one per menu section). Each
+// Add Event section dropdown is filtered strictly to its diet_type.
+export const DIET_TYPES = ['sweet', 'non_veg', 'veg', 'common', 'dessert'];
+
+export const DIET_TYPE_BY_ITEM_TYPE = {
+  Sweets: 'sweet',
+  'Non-Veg': 'non_veg',
+  Veg: 'veg',
+  Common: 'common',
+  Desserts: 'dessert',
+};
+
+// Section (stored item type) -> catalogue diet_type for its dropdown.
+// Unknown/missing types belong to Common Items, the catch-all section.
+export const dietTypeForItemType = (itemType) =>
+  DIET_TYPE_BY_ITEM_TYPE[itemType] || 'common';
+
+// Normalizes a catalogue diet_type (legacy/plural spellings included) to
+// a canonical value; anything unrecognized becomes 'common'.
+export const normalizeDietType = (raw) => {
+  const s = String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (s === 'sweet' || s === 'sweets') return 'sweet';
+  if (s === 'dessert' || s === 'desserts' || s === 'ice cream' || s === 'icecream') return 'dessert';
+  if (s === 'non_veg' || s === 'non-veg' || s === 'non veg' || s === 'nonveg') return 'non_veg';
+  if (s === 'veg') return 'veg';
+  return 'common';
+};
+
+// Strictly the catalogue items of one diet_type. When the row's current
+// selection (selectedId, e.g. from an older saved event whose item sits
+// in a different catalogue section) exists, it is kept in the list so
+// the saved item stays visible/selectable instead of disappearing.
+export const filterEventItemsByDietType = (items, dietType, selectedId) => {
+  const list = Array.isArray(items) ? items : [];
+  const target = DIET_TYPES.includes(dietType) ? dietType : 'common';
+  const filtered = list.filter((item) => normalizeDietType(item?.diet_type) === target);
+  if (selectedId && !filtered.some((item) => String(item.id) === String(selectedId))) {
+    const selected = list.find((item) => String(item.id) === String(selectedId));
+    if (selected) return [...filtered, selected];
+  }
+  return filtered;
+};
 
 // Endpoints used by the form.
 //  - /attendance/config -> { institutions: [{ id, name, categories }] }
@@ -50,21 +95,25 @@ export const MAX_ITEM_NAME_LENGTH = 150;
 let uidCounter = 0;
 export const nextUid = () => `uid-${++uidCounter}`;
 
-export const createItemRow = () => ({
+export const createItemRow = (type = '') => ({
   uid: nextUid(),
   // Identity of the selected event item. `name` is a display copy of the
   // catalogue record; itemId is what actually links the row to event_items.
   itemId: '',
   name: '',
   quantity: '',
-  type: '',
+  // Menu section preset ('' only for legacy/untyped rows; the form always
+  // creates rows inside a section, which passes its type here).
+  type,
 });
 
 export const createMealSection = () => ({
   uid: nextUid(),
   mealType: '',
   meal_time: '',
-  items: [createItemRow()],
+  // The first blank row starts in Common Items (the catch-all section) so
+  // every row is visible inside a section from the start.
+  items: [createItemRow('Common')],
 });
 
 // ---------------------------------------------------------------------------
@@ -145,8 +194,10 @@ export const updateMeal = (sections, mealUid, patch) =>
 
 export const removeMeal = (sections, mealUid) => sections.filter((s) => s.uid !== mealUid);
 
-export const addItem = (sections, mealUid) =>
-  sections.map((s) => (s.uid === mealUid ? { ...s, items: [...s.items, createItemRow()] } : s));
+export const addItem = (sections, mealUid, type = '') =>
+  sections.map((s) =>
+    s.uid === mealUid ? { ...s, items: [...s.items, createItemRow(type)] } : s
+  );
 
 export const updateItem = (sections, mealUid, itemUid, patch) =>
   sections.map((s) =>
@@ -193,7 +244,9 @@ export const normalizeEventItems = (payload) => {
     if (!Number.isInteger(id) || id <= 0 || !name) return;
     if (seen.has(id)) return;
     seen.add(id);
-    items.push({ id, name });
+    // diet_type drives the strict per-section dropdown filtering; rows
+    // from older responses without it land in Common.
+    items.push({ id, name, diet_type: normalizeDietType(entry.diet_type) });
   });
   return items.sort((a, b) => a.name.localeCompare(b.name));
 };

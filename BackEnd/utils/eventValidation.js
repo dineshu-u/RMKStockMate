@@ -10,7 +10,15 @@
 // tested) on its own.
 
 const MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snacks', 'Beverages'];
-const ITEM_TYPES = ['Veg', 'Non-Veg', 'Common'];
+// Event Menu section types (stored per item inside the meal_details JSON,
+// in canonical display order — see utils/eventMenuSections.js). The three
+// historical values remain accepted, so saved events validate unchanged.
+const ITEM_TYPES = ['Sweets', 'Non-Veg', 'Veg', 'Common', 'Desserts'];
+
+// Canonical event_items.diet_type values (section of a catalogue item).
+// Meal items normally carry only the display `type` above; a `diet_type`
+// sent by a client is validated against this list when present.
+const DIET_TYPES = ['sweet', 'non_veg', 'veg', 'common', 'dessert'];
 
 const MAX_NAME_LENGTH = 255;
 const MAX_INSTITUTION_LENGTH = 255;
@@ -149,6 +157,17 @@ const validateEventPayload = (body) => {
           message: `${itemLabel}.itemId must be a positive integer when provided.`,
         };
       }
+      if (
+        item.diet_type !== undefined &&
+        item.diet_type !== null &&
+        String(item.diet_type).trim() !== '' &&
+        !DIET_TYPES.includes(String(item.diet_type).trim().toLowerCase())
+      ) {
+        return {
+          valid: false,
+          message: `${itemLabel}.diet_type must be one of: ${DIET_TYPES.join(', ')}.`,
+        };
+      }
     }
   }
 
@@ -156,4 +175,4 @@ const validateEventPayload = (body) => {
   return { valid: true, day: submittedDay || weekdayFromDate(event_date), institution: normalizedInstitution };
 };
 
-module.exports = { validateEventPayload, MEAL_TYPES, ITEM_TYPES, weekdayFromDate };
+module.exports = { validateEventPayload, MEAL_TYPES, ITEM_TYPES, DIET_TYPES, weekdayFromDate };

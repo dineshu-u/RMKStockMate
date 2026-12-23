@@ -13,6 +13,7 @@ import {
   FaRegCalendarAlt,
 } from 'react-icons/fa';
 import dayjs from 'dayjs';
+import { EVENT_MENU_SECTIONS, groupMealItemsBySection } from '../utils/eventMenuSections';
 import Logo from '../assets/Logo.png';
 import { useReactToPrint } from 'react-to-print';
 
@@ -25,6 +26,15 @@ const PageWrapper = styled.div`
   padding: 10px 20px 40px;
   display: flex;
   flex-direction: column;
+
+  /* In print the card fills the A4 portrait printable width exactly
+     (the react-to-print clone is laid out at screen width otherwise). */
+  @media print {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+  }
 `;
 
 const PrintButton = styled.button`
@@ -66,7 +76,33 @@ const EventCard = styled.div`
   @media (max-width: 768px) {
     padding: 20px 18px;
   }
+
+  /* View Event Menu prints on its own named A4 portrait page (see
+     EventMenuPrintPageStyle below) — never the Dashboard's landscape
+     @page, and never via Ctrl+P either. The card keeps its exact
+     on-screen desktop format: full printable width, desktop padding
+     (the <=768px rules would otherwise shrink it, since the portrait
+     printable width is ~718px), and exact colours. */
+  @media print {
+    page: event-menu;
+    box-shadow: none;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 32px 36px 36px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 `;
+
+// Named A4 portrait page for the View Event Menu print only. A named
+// page wins over Dashboard.css's global landscape @page (which leaks
+// into the react-to-print iframe via copied styles), so this print
+// stays portrait no matter how it is triggered. Rendered as a plain
+// <style> so the @page rule reaches the page verbatim (CSS-in-JS
+// preprocessors can drop @page) and react-to-print copies it along.
+const EventMenuPrintPageStyle = () => (
+  <style>{'@page event-menu { size: A4 portrait; margin: 10mm; }'}</style>
+);
 
 // --- Card Header / Title ---
 
@@ -75,6 +111,11 @@ const TitleSection = styled.div`
   flex-direction: column;
   align-items: center;
   justify-content: center;
+
+  @media print {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
 `;
 
 const EventTitle = styled.h1`
@@ -101,6 +142,15 @@ const EventTitle = styled.h1`
       font-size: 1.45rem;
     }
   }
+
+  /* Exact on-screen desktop title in print (portrait width would
+     otherwise trigger the small-screen sizes above). */
+  @media print {
+    font-size: 1.75rem;
+    .title-icon {
+      font-size: 1.9rem;
+    }
+  }
 `;
 
 const TitleDivider = styled.hr`
@@ -121,6 +171,15 @@ const EventInfoRow = styled.div`
   @media (max-width: 768px) {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  /* Keep the exact on-screen row (info left, date panel right) instead
+     of the stacked small-screen layout the portrait width triggers. */
+  @media print {
+    flex-direction: row;
+    align-items: center;
+    break-after: avoid;
+    page-break-after: avoid;
   }
 `;
 
@@ -151,6 +210,13 @@ const InfoItem = styled.div`
       font-size: 1.25rem;
     }
   }
+
+  @media print {
+    font-size: 1.28rem;
+    .info-icon {
+      font-size: 1.45rem;
+    }
+  }
 `;
 
 const VerticalDivider = styled.div`
@@ -160,6 +226,10 @@ const VerticalDivider = styled.div`
 
   @media (max-width: 768px) {
     display: none;
+  }
+
+  @media print {
+    display: block;
   }
 `;
 
@@ -182,6 +252,11 @@ const DatePanel = styled.div`
   @media (max-width: 768px) {
     justify-content: center;
     padding: 14px 20px;
+  }
+
+  @media print {
+    justify-content: flex-start;
+    padding: 16px 28px;
   }
 `;
 
@@ -221,6 +296,13 @@ const MealCard = styled.div`
   border-radius: 10px;
   overflow: hidden;
   box-shadow: 0 1px 3px rgba(15, 55, 86, 0.04);
+
+  /* A meal (heading + sections) prints whole whenever it fits a page;
+     oversized meals still split between sections, never mid-heading. */
+  @media print {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 `;
 
 const MealHeader = styled.div`
@@ -236,6 +318,13 @@ const MealHeader = styled.div`
   .meal-header-icon {
     font-size: 1.25rem;
     color: #103b5c;
+  }
+
+  /* The meal heading (e.g. "Lunch") is never stranded at a page bottom:
+     it always stays on the same page as the content that follows it. */
+  @media print {
+    break-after: avoid;
+    page-break-after: avoid;
   }
 `;
 
@@ -279,6 +368,97 @@ const EmptyItemsNotice = styled.div`
   font-size: 0.95rem;
   font-style: italic;
 `;
+
+// Event Menu sections inside one meal, in the canonical order:
+// Sweets (top, centered) -> Non-Veg | Veg (middle row) ->
+// Common Items (centered) -> Desserts (bottom, centered).
+const MenuRows = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 16px 20px 20px;
+`;
+
+const MenuSection = styled.div`
+  border: 1px solid #dbe6ef;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+
+  @media print {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+`;
+
+const MenuSectionHeader = styled.div`
+  background: ${(p) => p.$color || '#0f4c6c'};
+  color: #ffffff;
+  padding: 8px 14px;
+  font-weight: 700;
+  font-size: 1rem;
+  text-align: center;
+
+  @media print {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+`;
+
+const MenuSectionBody = styled.div`
+  background: ${(p) => p.$bg || '#ffffff'};
+  padding: 8px 16px 12px;
+`;
+
+const MenuMiddleRow = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: start;
+
+  @media (max-width: 860px) {
+    grid-template-columns: 1fr;
+  }
+
+  /* Exact on-screen side-by-side columns in print, not the stacked
+     small-screen layout the portrait width would otherwise trigger. */
+  @media print {
+    grid-template-columns: 1fr 1fr;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+`;
+
+const MenuItemRow = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 0.98rem;
+  color: #1f2937;
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  @media print {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  strong {
+    color: #103b5c;
+    font-weight: 600;
+    text-align: right;
+    white-space: nowrap;
+  }
+`;
+
+// Centered sections (Sweets / Common Items / Desserts) sit in the middle
+// of the card at a balanced width instead of stretching edge to edge.
+const centeredSectionStyle = { margin: '0 auto', width: '100%', maxWidth: 640 };
 
 // --- Print Header & Styling ---
 
@@ -357,6 +537,18 @@ const EventDetail = () => {
 
   const handlePrint = useReactToPrint({
     content: () => componentRef.current,
+    // View Event Menu always prints A4 portrait with 10mm margins
+    // (the named `event-menu` page above enforces the same in the
+    // copied-styles iframe and for Ctrl+P).
+    pageStyle: `
+      @page { size: A4 portrait; margin: 10mm; }
+      @media print {
+        body {
+          -webkit-print-color-adjust: exact;
+          color-adjust: exact;
+        }
+      }
+    `,
   });
 
   useEffect(() => {
@@ -439,6 +631,7 @@ const EventDetail = () => {
 
   return (
     <PageWrapper>
+      <EventMenuPrintPageStyle />
       <ToastContainer position="top-right" autoClose={3000} />
       <div className="no-print" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
         <PrintButton onClick={handlePrint} style={{ position: 'static', margin: 0, backgroundColor: '#0f4c6c' }}>
@@ -595,21 +788,22 @@ const EventDetail = () => {
         <MealsList>
           {nonEmptyMeals.map((meal, index) => {
             const items = meal.items;
-            const activeColumns = [
-              { key: 'non_veg', label: 'Non-Veg', color: '#b91c1c', bg: '#fef2f2' },
-              { key: 'common', label: 'Common', color: '#0f4c6c', bg: '#f0f9ff' },
-              { key: 'veg', label: 'Veg', color: '#15803d', bg: '#f0fdf4' },
-            ]
-              .map((col) => ({
-                ...col,
-                colItems: items.filter((item) => {
-                  const raw = String(item?.diet_type || item?.category || item?.type || 'common').toLowerCase();
-                  if (col.key === 'non_veg') return raw.includes('non-veg') || raw.includes('non_veg') || raw.includes('non veg') || raw.includes('nonveg');
-                  if (col.key === 'veg') return raw === 'veg' || (raw.includes('veg') && !raw.includes('non'));
-                  return !raw.includes('veg');
-                }),
-              }))
-              .filter((col) => col.colItems.length > 0);
+            const groups = groupMealItemsBySection(items);
+            const sectionByKey = Object.fromEntries(EVENT_MENU_SECTIONS.map((s) => [s.key, s]));
+            const has = (key) => groups[key].length > 0;
+            const renderSection = (section, style) => (
+              <MenuSection key={section.key} style={{ borderColor: `${section.color}33`, ...style }}>
+                <MenuSectionHeader $color={section.color}>{section.label}</MenuSectionHeader>
+                <MenuSectionBody $bg={section.bg}>
+                  {groups[section.key].map((item, itemIdx) => (
+                    <MenuItemRow key={itemIdx}>
+                      <span>{item.name}</span>
+                      <strong>{item.quantity}</strong>
+                    </MenuItemRow>
+                  ))}
+                </MenuSectionBody>
+              </MenuSection>
+            );
 
             return (
               <MealCard key={index}>
@@ -639,23 +833,17 @@ const EventDetail = () => {
                     </span>
                   )}
                 </MealHeader>
-                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${activeColumns.length}, 1fr)`, gap: '12px', padding: '12px 16px' }}>
-                  {activeColumns.map((col) => (
-                    <div key={col.key} style={{ border: `1px solid ${col.color}33`, borderRadius: 8, overflow: 'hidden', background: '#fff' }}>
-                      <div style={{ background: col.color, color: '#fff', padding: '6px 10px', fontWeight: 700, fontSize: '0.88rem', textAlign: 'center' }}>
-                        {col.label}
-                      </div>
-                      <div style={{ padding: '8px 10px', background: col.bg }}>
-                        {col.colItems.map((item, itemIdx) => (
-                          <div key={itemIdx} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: itemIdx < col.colItems.length - 1 ? '1px solid #e2e8f0' : 'none', fontSize: '0.9rem' }}>
-                            <span>{item.name}</span>
-                            <strong style={{ marginLeft: 8 }}>{item.quantity}</strong>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <MenuRows>
+                  {has('sweets') && renderSection(sectionByKey.sweets, centeredSectionStyle)}
+                  {(has('non_veg') || has('veg')) && (
+                    <MenuMiddleRow>
+                      {has('non_veg') ? renderSection(sectionByKey.non_veg) : <span aria-hidden="true" />}
+                      {has('veg') ? renderSection(sectionByKey.veg) : <span aria-hidden="true" />}
+                    </MenuMiddleRow>
+                  )}
+                  {has('common') && renderSection(sectionByKey.common, centeredSectionStyle)}
+                  {has('desserts') && renderSection(sectionByKey.desserts, centeredSectionStyle)}
+                </MenuRows>
               </MealCard>
             );
           })}

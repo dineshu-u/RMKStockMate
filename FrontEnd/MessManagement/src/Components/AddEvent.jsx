@@ -34,8 +34,15 @@ import {
   validateEventItemDraft,
   validateEventForm,
   buildEventPayload,
+  dietTypeForItemType,
+  filterEventItemsByDietType,
 } from '../utils/eventForm';
 import { searchItems } from '../utils/itemSearch';
+import {
+  EVENT_MENU_SECTIONS,
+  classifyEventItemSection,
+  eventSectionTypeForKey,
+} from '../utils/eventMenuSections';
 
 const API_URL = import.meta.env.VITE_RMK_MESS_URL;
 
@@ -222,6 +229,49 @@ const ItemGridHead = styled(ItemGrid)`
 
   @media (max-width: 720px) {
     display: none;
+  }
+`;
+
+// Event Menu section rows inside one meal, in canonical order:
+// Sweets (top, centered) -> Non-Veg | Veg (middle row) ->
+// Common Items (centered) -> Desserts (bottom, centered).
+// Rows keep the flat mealSections state; they are only grouped for display.
+const MenuRows = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-top: 6px;
+`;
+
+const MenuSectionCard = styled.div`
+  border: 1px solid #dbe6ef;
+  border-radius: 10px;
+  padding: 14px 16px 12px;
+  background: #ffffff;
+  min-width: 0;
+`;
+
+const MenuSectionTitle = styled.h3`
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: ${(p) => p.$color || '#164863'};
+  margin: 0 0 8px 0;
+`;
+
+const MenuSectionHint = styled.p`
+  margin: 0 0 8px 0;
+  color: #64748b;
+  font-size: 0.95rem;
+`;
+
+const MenuMiddleRow = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: start;
+
+  @media (max-width: 860px) {
+    grid-template-columns: 1fr;
   }
 `;
 
@@ -419,16 +469,10 @@ const AddEvent = () => {
           .filter(Boolean);
     const eventDateValue = ev.event_date ? String(ev.event_date).slice(0, 10) : null;
     const noOfPeopleValue = ev.no_of_people ? String(ev.no_of_people) : '';
-    const normalizeItemType = (raw) => {
-      const s = String(raw || '').trim().toLowerCase();
-      if (s.includes('non-veg') || s.includes('non_veg') || s.includes('non veg') || s.includes('nonveg')) {
-        return 'Non-Veg';
-      }
-      if (s === 'veg' || (s.includes('veg') && !s.includes('non'))) {
-        return 'Veg';
-      }
-      return 'Common';
-    };
+    // Stored type -> canonical section type (Sweets/Desserts included);
+    // unknown legacy values still land in Common, as before.
+    const normalizeItemType = (item) =>
+      eventSectionTypeForKey(classifyEventItemSection(item));
 
     const meals = Array.isArray(ev.meal_details) ? ev.meal_details : [];
     const sections =
@@ -448,7 +492,7 @@ const AddEvent = () => {
               itemId: it.itemId || null,
               name: it.name || '',
               quantity: it.quantity || '',
-              type: normalizeItemType(it.type || it.diet_type || it.item_type || it.category),
+              type: normalizeItemType(it),
             })),
           }))
         : [createMealSection()];
@@ -651,6 +695,23 @@ const AddEvent = () => {
 
   const allowedItemIds = useMemo(() => eventItemIdSet(eventItems), [eventItems]);
 
+  // Strict per-section dropdown options: each section shows only
+  // catalogue items whose diet_type matches that section. Fuzzy search
+  // still runs inside the filtered list (itemFilterFn intersects its
+  // ranking with the options it is handed). A row's current selection is
+  // unioned in per-row (see renderItemRow) so items saved on older
+  // events stay visible even if their catalogue diet_type differs.
+  const optionsByDietType = useMemo(() => {
+    const byDiet = {};
+    ['sweet', 'non_veg', 'veg', 'common', 'dessert'].forEach((dietType) => {
+      byDiet[dietType] = filterEventItemsByDietType(eventItems, dietType).map((item) => ({
+        value: String(item.id),
+        label: item.name,
+      }));
+    });
+    return byDiet;
+  }, [eventItems]);
+
   // Ranked client-side filtering (no request per keystroke: the whole catalogue
   // is already loaded and the app already filters lists client-side).
   const itemFilterFn = useCallback(
@@ -716,10 +777,16 @@ const AddEvent = () => {
   };
 
   const openAddItem = (mealUid, itemUid, query) => {
+    // The new catalogue item inherits the section of the row that opened
+    // the dialog, so it lands in that section's filtered dropdown.
+    const targetRow = mealSections
+      .find((m) => m.uid === mealUid)
+      ?.items.find((i) => i.uid === itemUid);
     setAddItemDraft({
       mealUid,
       itemUid,
       name: normalizeItemName(query),
+      diet_type: dietTypeForItemType(targetRow?.type),
       errors: { name: '' },
       saving: false,
       error: '',
@@ -744,6 +811,7 @@ const AddEvent = () => {
     try {
       const response = await axios.post(`${API_URL}${EVENT_ITEM_ENDPOINT}`, {
         name: validation.name,
+        diet_type: addItemDraft.diet_type || 'common',
       });
 
       const created = normalizeEventItems({ items: [response.data?.item] })[0];
@@ -987,6 +1055,137 @@ const AddEvent = () => {
           {mealSections.map((mealSection) => {
             const mealErrors = shownErrors?.meals?.[mealSection.uid];
             const filledItems = mealSection.items.filter((item) => item.itemId).length;
+
+            // One editable item row (unchanged fields/handlers), grouped
+            // below under its Event Menu section.
+            const renderItemRow = (item) => {
+              const itemErrors = mealErrors?.items?.[item.uid];
+              const base = `${mealSection.uid}-${item.uid}`;
+              // Strict section filter by catalogue diet_type, plus the
+              // row's current selection when it comes from an older saved
+              // event (stored type drives the section; the selection must
+              // never disappear from its dropdown).
+              const rowDietType = dietTypeForItemType(item.type);
+              const sectionOptions = optionsByDietType[rowDietType] || [];
+              const selectedOption = item.itemId
+                ? itemOptions.find((o) => o.value === String(item.itemId))
+                : null;
+              const rowOptions =
+                selectedOption && !sectionOptions.some((o) => o.value === selectedOption.value)
+                  ? [...sectionOptions, selectedOption]
+                  : sectionOptions;
+              return (
+                <ItemGrid key={item.uid}>
+                  <Cell>
+                    <CellLabel htmlFor={`item-name-${base}`}>Item *</CellLabel>
+                    <SearchableSelect
+                      id={`item-name-${base}`}
+                      value={item.itemId ? String(item.itemId) : ''}
+                      onChange={(value) =>
+                        handleItemSelect(mealSection.uid, item.uid, value)
+                      }
+                      options={rowOptions}
+                      placeholder={itemsLoading ? 'Loading event items…' : 'Search event item'}
+                      required
+                      loading={itemsLoading}
+                      loadError={itemsError}
+                      onRetry={loadEventItems}
+                      filterFn={itemFilterFn}
+                      allowCreate
+                      onCreateNew={(query) => openAddItem(mealSection.uid, item.uid, query)}
+                      invalid={!!itemErrors?.name}
+                      describedBy={itemErrors?.name ? `item-name-error-${base}` : undefined}
+                    />
+                    <ItemError id={`item-name-error-${base}`} message={itemErrors?.name} />
+                  </Cell>
+
+                  <Cell>
+                    <CellLabel htmlFor={`item-type-${base}`}>Type *</CellLabel>
+                    <Select
+                      id={`item-type-${base}`}
+                      value={item.type}
+                      onChange={(e) =>
+                        setMealSections((prev) =>
+                          updateItem(prev, mealSection.uid, item.uid, {
+                            type: e.target.value,
+                          })
+                        )
+                      }
+                      aria-invalid={itemErrors?.type ? true : undefined}
+                      aria-describedby={
+                        itemErrors?.type ? `item-type-error-${base}` : undefined
+                      }
+                      required
+                    >
+                      <option value="">Select Type</option>
+                      {ITEM_TYPES.map((type) => (
+                        <option key={type} value={type}>
+                          {type}
+                        </option>
+                      ))}
+                    </Select>
+                    <ItemError id={`item-type-error-${base}`} message={itemErrors?.type} />
+                  </Cell>
+
+                  <Cell>
+                    <RemoveButton
+                      type="button"
+                      aria-label={`Remove ${item.name || 'item'}`}
+                      onClick={() => handleDeleteItem(mealSection.uid, item.uid)}
+                    >
+                      <FaTimes aria-hidden="true" /> Remove
+                    </RemoveButton>
+                  </Cell>
+                </ItemGrid>
+              );
+            };
+
+            // Section grouping for display only (state order untouched).
+            // Rows are always created inside a section; any legacy row
+            // with a missing/unknown type is shown under Common Items
+            // (the catch-all) so it can never disappear from the form.
+            const itemsByType = Object.fromEntries(
+              ITEM_TYPES.map((t) => [
+                t,
+                mealSection.items.filter((item) =>
+                  t === 'Common'
+                    ? item.type === 'Common' || !ITEM_TYPES.includes(item.type)
+                    : item.type === t
+                ),
+              ])
+            );
+            const sectionDef = (key) => EVENT_MENU_SECTIONS.find((s) => s.key === key);
+            const centeredStyle = { margin: '0 auto', width: '100%', maxWidth: 640 };
+            const renderFormSection = (def, list, opts = {}) => {
+              const addLabel = `Add ${def.key === 'common' ? 'Common' : def.label} Item`;
+              return (
+                <MenuSectionCard
+                  key={def.key}
+                  style={{
+                    borderColor: `${def.color}55`,
+                    ...(opts.centered ? centeredStyle : null),
+                  }}
+                >
+                  <MenuSectionTitle $color={def.color}>{def.label}</MenuSectionTitle>
+                  {list.length > 0 ? (
+                    list.map(renderItemRow)
+                  ) : (
+                    <MenuSectionHint>No {def.label} items yet.</MenuSectionHint>
+                  )}
+                  <GhostButton
+                    type="button"
+                    style={{ marginTop: '10px' }}
+                    aria-label={addLabel}
+                    onClick={() =>
+                      setMealSections((prev) => addItem(prev, mealSection.uid, def.type))
+                    }
+                  >
+                    <FaPlus aria-hidden="true" /> {addLabel}
+                  </GhostButton>
+                </MenuSectionCard>
+              );
+            };
+
             return (
               <MealSection key={mealSection.uid} id={`meal-${mealSection.uid}`} tabIndex={-1}>
                 <MealHeader>
@@ -1125,12 +1324,6 @@ const AddEvent = () => {
                     })()}
                   </FormGroup>
 
-                  <Button
-                    type="button"
-                    onClick={() => setMealSections((prev) => addItem(prev, mealSection.uid))}
-                  >
-                    <FaPlus aria-hidden="true" /> Add Item
-                  </Button>
                   <DangerButton type="button" onClick={() => handleDeleteMeal(mealSection.uid)}>
                     <FaTrash aria-hidden="true" /> Delete Meal
                   </DangerButton>
@@ -1151,84 +1344,21 @@ const AddEvent = () => {
                   </ItemGridHead>
                 )}
 
-                {mealSection.items.map((item) => {
-                  const itemErrors = mealErrors?.items?.[item.uid];
-                  const base = `${mealSection.uid}-${item.uid}`;
-                  return (
-                    <ItemGrid key={item.uid}>
-                      <Cell>
-                        <CellLabel htmlFor={`item-name-${base}`}>Item *</CellLabel>
-                        <SearchableSelect
-                          id={`item-name-${base}`}
-                          value={item.itemId ? String(item.itemId) : ''}
-                          onChange={(value) =>
-                            handleItemSelect(mealSection.uid, item.uid, value)
-                          }
-                          options={itemOptions}
-                          placeholder={itemsLoading ? 'Loading event items…' : 'Search event item'}
-                          required
-                          loading={itemsLoading}
-                          loadError={itemsError}
-                          onRetry={loadEventItems}
-                          filterFn={itemFilterFn}
-                          allowCreate
-                          onCreateNew={(query) => openAddItem(mealSection.uid, item.uid, query)}
-                          invalid={!!itemErrors?.name}
-                          describedBy={itemErrors?.name ? `item-name-error-${base}` : undefined}
-                        />
-                        <ItemError id={`item-name-error-${base}`} message={itemErrors?.name} />
-                      </Cell>
-
-                      <Cell>
-                        <CellLabel htmlFor={`item-type-${base}`}>Type *</CellLabel>
-                        <Select
-                          id={`item-type-${base}`}
-                          value={item.type}
-                          onChange={(e) =>
-                            setMealSections((prev) =>
-                              updateItem(prev, mealSection.uid, item.uid, {
-                                type: e.target.value,
-                              })
-                            )
-                          }
-                          aria-invalid={itemErrors?.type ? true : undefined}
-                          aria-describedby={
-                            itemErrors?.type ? `item-type-error-${base}` : undefined
-                          }
-                          required
-                        >
-                          <option value="">Select Type</option>
-                          {ITEM_TYPES.map((type) => (
-                            <option key={type} value={type}>
-                              {type}
-                            </option>
-                          ))}
-                        </Select>
-                        <ItemError id={`item-type-error-${base}`} message={itemErrors?.type} />
-                      </Cell>
-
-                      <Cell>
-                        <RemoveButton
-                          type="button"
-                          aria-label={`Remove ${item.name || 'item'}`}
-                          onClick={() => handleDeleteItem(mealSection.uid, item.uid)}
-                        >
-                          <FaTimes aria-hidden="true" /> Remove
-                        </RemoveButton>
-                      </Cell>
-                    </ItemGrid>
-                  );
-                })}
-
-                {mealSection.items.length > 0 && (
-                  <GhostButton
-                    type="button"
-                    style={{ marginTop: '10px' }}
-                    onClick={() => setMealSections((prev) => addItem(prev, mealSection.uid))}
-                  >
-                    <FaPlus aria-hidden="true" /> Add Item
-                  </GhostButton>
-                )}
+                <MenuRows>
+                  {renderFormSection(sectionDef('sweets'), itemsByType['Sweets'], {
+                    centered: true,
+                  })}
+                  <MenuMiddleRow>
+                    {renderFormSection(sectionDef('non_veg'), itemsByType['Non-Veg'])}
+                    {renderFormSection(sectionDef('veg'), itemsByType['Veg'])}
+                  </MenuMiddleRow>
+                  {renderFormSection(sectionDef('common'), itemsByType['Common'], {
+                    centered: true,
+                  })}
+                  {renderFormSection(sectionDef('desserts'), itemsByType['Desserts'], {
+                    centered: true,
+                  })}
+                </MenuRows>
               </MealSection>
             );
           })}

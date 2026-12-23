@@ -1,4 +1,9 @@
 const PDFDocument = require('pdfkit');
+const {
+  EVENT_MENU_SECTIONS,
+  groupMealItemsBySection,
+  formatEventMealTime,
+} = require('./eventMenuSections');
 
 const PDF_DEBUG = process.env.PDF_DEBUG === '1' || !!process.env.PDF_DEBUG_DIR;
 
@@ -1822,75 +1827,98 @@ async function generateEventMenuPDF(ev) {
     (m) => Array.isArray(m?.items) && m.items.length > 0
   );
 
-  for (const meal of nonEmptyMeals) {
-    const activeCols = [
-      { key: 'non_veg', label: 'Non-Veg', color: '#b91c1c', bg: '#fef2f2' },
-      { key: 'common', label: 'Common', color: '#0f4c6c', bg: '#f0f9ff' },
-      { key: 'veg', label: 'Veg', color: '#15803d', bg: '#f0fdf4' },
-    ]
-      .map((c) => ({
-        ...c,
-        items: meal.items.filter((it) => {
-          const raw = String(it?.diet_type || it?.category || it?.type || 'common').toLowerCase();
-          if (c.key === 'non_veg') return raw.includes('non-veg') || raw.includes('non_veg') || raw.includes('non veg') || raw.includes('nonveg');
-          if (c.key === 'veg') return raw === 'veg' || (raw.includes('veg') && !raw.includes('non'));
-          return !raw.includes('veg');
-        }),
-      }))
-      .filter((c) => c.items.length > 0);
+  // Sections per meal, in canonical order (see utils/eventMenuSections.js):
+  // Sweets centered on top, Non-Veg | Veg side by side, Common Items
+  // centered, Desserts centered at the bottom. Empty sections are skipped;
+  // a lone Non-Veg/Veg stays on its own side of the middle row.
+  const centeredW = Math.round(usableW * 0.62);
+  const centeredX = MARGIN + Math.round((usableW - centeredW) / 2);
+  const halfGap = 12;
+  const halfW = (usableW - halfGap) / 2;
 
-    if (activeCols.length === 0) continue;
-
-    const maxRows = Math.max(...activeCols.map((c) => c.items.length), 1);
-    const neededH = 26 + ROW_H + maxRows * ROW_H + 16;
-    if (y + neededH > FOOTER_Y - 10) {
-      doc.addPage();
-      y = MARGIN;
+  const drawItemRow = (item, x, w, bg) => {
+    doc.rect(x, y, w, ROW_H).fillAndStroke(bg, '#cbd5e1');
+    if (item) {
+      doc.font('Helvetica').fontSize(9.5).fillColor('#1e293b')
+        .text(item.name || '', x + 8, y + 6, { width: w - 64, lineBreak: false, ellipsis: true });
+      doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#0f172a')
+        .text(String(item.quantity || ''), x + w - 56, y + 6, { width: 48, align: 'right', lineBreak: false });
     }
+  };
+
+  for (const meal of nonEmptyMeals) {
+    const groups = groupMealItemsBySection(meal.items);
+    const sectionByKey = Object.fromEntries(EVENT_MENU_SECTIONS.map((s) => [s.key, s]));
+    const has = (key) => groups[key].length > 0;
+    if (!EVENT_MENU_SECTIONS.some((s) => groups[s.key].length)) continue;
+
+    const ensureSpace = (needed) => {
+      if (y + needed > FOOTER_Y - 10) {
+        doc.addPage();
+        y = MARGIN;
+      }
+    };
+
+    // Full-width centered section (Sweets / Common Items / Desserts).
+    const drawCenteredSection = (section) => {
+      const items = groups[section.key];
+      ensureSpace(ROW_H + items.length * ROW_H);
+      doc.rect(centeredX, y, centeredW, ROW_H).fillAndStroke(section.color, '#cbd5e1');
+      doc.font('Helvetica-Bold').fontSize(10).fillColor('#ffffff')
+        .text(section.label, centeredX + 6, y + 6, { width: centeredW - 12, align: 'center', lineBreak: false });
+      y += ROW_H;
+      items.forEach((item, r) => {
+        drawItemRow(item, centeredX, centeredW, r % 2 === 0 ? '#ffffff' : section.bg);
+        y += ROW_H;
+      });
+      y += 16;
+    };
+
+    ensureSpace(24 + ROW_H * 2);
 
     // Meal banner
-    const formattedMealTime = (() => {
-      const raw = String(meal.meal_time || '').trim();
-      if (!raw) return '';
-      const m = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
-      if (!m) return raw;
-      const h = Number(m[1]);
-      const suffix = h >= 12 ? 'PM' : 'AM';
-      const h12 = h % 12 === 0 ? 12 : h % 12;
-      return `${h12}:${m[2]} ${suffix}`;
-    })();
+    const formattedMealTime = formatEventMealTime(meal.meal_time);
     const mealHeading = formattedMealTime ? `${meal.mealType || 'Meal'}  |  ${formattedMealTime}` : (meal.mealType || 'Meal');
     doc.rect(MARGIN, y, usableW, 24).fill('#164863');
     doc.font('Helvetica-Bold').fontSize(11).fillColor('#ffffff')
       .text(mealHeading, MARGIN + 10, y + 6, { width: usableW - 20, lineBreak: false });
     y += 24;
 
-    const colW = usableW / activeCols.length;
-    // Column headers
-    activeCols.forEach((col, i) => {
-      const cx = MARGIN + i * colW;
-      doc.rect(cx, y, colW, ROW_H).fillAndStroke(col.color, '#cbd5e1');
-      doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#ffffff')
-        .text(col.label, cx + 6, y + 6, { width: colW - 12, align: 'center', lineBreak: false });
-    });
-    y += ROW_H;
+    if (has('sweets')) drawCenteredSection(sectionByKey.sweets);
 
-    // Rows
-    for (let r = 0; r < maxRows; r++) {
-      activeCols.forEach((col, i) => {
-        const cx = MARGIN + i * colW;
-        const item = col.items[r];
-        doc.rect(cx, y, colW, ROW_H).fillAndStroke(r % 2 === 0 ? '#ffffff' : col.bg, '#cbd5e1');
-        if (item) {
-          doc.font('Helvetica').fontSize(9).fillColor('#1e293b')
-            .text(item.name || '', cx + 8, y + 6, { width: colW - 64, lineBreak: false, ellipsis: true });
-          doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a')
-            .text(String(item.quantity || ''), cx + colW - 56, y + 6, { width: 48, align: 'right', lineBreak: false });
-        }
-      });
+    if (has('non_veg') || has('veg')) {
+      const left = has('non_veg') ? groups.non_veg : [];
+      const right = has('veg') ? groups.veg : [];
+      const rows = Math.max(left.length, right.length, 1);
+      ensureSpace(ROW_H + rows * ROW_H);
+      // Headers (each side keeps its own column position)
+      if (has('non_veg')) {
+        doc.rect(MARGIN, y, halfW, ROW_H).fillAndStroke(sectionByKey.non_veg.color, '#cbd5e1');
+        doc.font('Helvetica-Bold').fontSize(10).fillColor('#ffffff')
+          .text(sectionByKey.non_veg.label, MARGIN + 6, y + 6, { width: halfW - 12, align: 'center', lineBreak: false });
+      }
+      if (has('veg')) {
+        const vx = MARGIN + halfW + halfGap;
+        doc.rect(vx, y, halfW, ROW_H).fillAndStroke(sectionByKey.veg.color, '#cbd5e1');
+        doc.font('Helvetica-Bold').fontSize(10).fillColor('#ffffff')
+          .text(sectionByKey.veg.label, vx + 6, y + 6, { width: halfW - 12, align: 'center', lineBreak: false });
+      }
       y += ROW_H;
+      // Shared rows (absent side draws an empty tinted cell)
+      for (let r = 0; r < rows; r++) {
+        if (has('non_veg')) {
+          drawItemRow(left[r], MARGIN, halfW, r % 2 === 0 ? '#ffffff' : sectionByKey.non_veg.bg);
+        }
+        if (has('veg')) {
+          drawItemRow(right[r], MARGIN + halfW + halfGap, halfW, r % 2 === 0 ? '#ffffff' : sectionByKey.veg.bg);
+        }
+        y += ROW_H;
+      }
+      y += 16;
     }
-    y += 16;
+
+    if (has('common')) drawCenteredSection(sectionByKey.common);
+    if (has('desserts')) drawCenteredSection(sectionByKey.desserts);
   }
 
   doc.font('Helvetica-Oblique').fontSize(8).fillColor('#64748b')

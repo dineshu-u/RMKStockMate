@@ -4,6 +4,7 @@ const { validateEventPayload } = require('../utils/eventValidation');
 const { parseExpiryWindow, getExpiringVendors } = require('../utils/vendorExpiry');
 const { generateEventMenuPDF, generateVendorListPDF } = require('../utils/pdfGenerators');
 const { sendEmail } = require('../utils/email');
+const { formatEventMenuText } = require('../utils/eventMenuSections');
 const router = express.Router();
 
 router.post('/addevent', (req, res) => {
@@ -288,10 +289,18 @@ router.post('/send-report', async (req, res) => {
     const ev = rows[0];
     const pdfBuffer = await generateEventMenuPDF(ev);
 
+    // Default body lists the menu in the canonical section order
+    // (Sweets -> Non-Veg | Veg -> Common Items -> Desserts), matching
+    // the attached PDF; a caller-supplied message is used verbatim.
+    const menuText = formatEventMenuText(ev.meal_details);
+    const defaultMessage =
+      `Please find attached the event menu for ${ev.event_name} on ${ev.event_date}.` +
+      (menuText ? `\n\n${menuText}` : '');
+
     await sendEmail({
       to: recipientEmail.trim(),
       subject: subject || `RMKStockMate - Event Menu: ${ev.event_name} (${ev.event_date})`,
-      text: message || `Please find attached the event menu for ${ev.event_name} on ${ev.event_date}.`,
+      text: message || defaultMessage,
       attachments: [
         {
           filename: `RMKStockMate_event_${ev.event_name.replace(/[^a-z0-9]+/gi, '_')}_${ev.event_date}.pdf`,

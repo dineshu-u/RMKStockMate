@@ -1,14 +1,14 @@
 const express = require('express');
 const db = require('../db');
-const { validateEventItemInput } = require('../utils/eventItems');
+const { validateEventItemInput, normalizeDietType, DIET_TYPES } = require('../utils/eventItems');
 
 const router = express.Router();
 
 // ---------------------------------------------------------------------------
 // Event item catalogue
 //
-//   GET  /eventItems        -> { items: [{ id, name }] }
-//   POST /eventItems        -> { item: { id, name } }
+//   GET  /eventItems        -> { items: [{ id, name, diet_type }] }
+//   POST /eventItems        -> { item: { id, name, diet_type } }
 //
 // URL convention: this project mounts routers at bare prefixes (server.js:
 // /addItems, /attendance, /event, ...) and the frontend targets
@@ -22,7 +22,7 @@ const router = express.Router();
 // inventory.
 // ---------------------------------------------------------------------------
 
-const SELECT_COLUMNS = 'id, name';
+const SELECT_COLUMNS = 'id, name, diet_type';
 
 // Units are no longer part of an event item, so they are neither required on
 // create nor returned to the client. `event_items.unit` still exists as a
@@ -34,6 +34,9 @@ const LEGACY_UNIT_VALUE = '';
 const toResponseItem = (row) => ({
   id: row.id,
   name: row.name,
+  // Always present (older rows/databases may lack the value) so clients
+  // can filter section dropdowns strictly by diet_type.
+  diet_type: normalizeDietType(row.diet_type) || 'common',
 });
 
 // Case/accent-insensitive by virtue of the utf8mb4_0900_ai_ci collation on the
@@ -45,19 +48,33 @@ const findExistingByName = async (name) => {
   return rows.length ? toResponseItem(rows[0]) : null;
 };
 
-// List the catalogue, optionally filtered by a server-side name search.
+// List the catalogue (every item carries its diet_type), optionally
+// filtered by a server-side name search and/or an exact diet_type.
 router.get('/', async (req, res) => {
   const q = String(req.query.q ?? '').replace(/\s+/g, ' ').trim();
+  const dietTypeRaw = String(req.query.diet_type ?? '').trim();
+  const dietType = dietTypeRaw ? normalizeDietType(dietTypeRaw) : null;
+  if (dietTypeRaw && !dietType) {
+    return res.status(400).json({
+      message: `diet_type must be one of: ${DIET_TYPES.join(', ')}.`,
+    });
+  }
 
   try {
-    const [rows] = q
-      ? await db
-          .promise()
-          .query(
-            `SELECT ${SELECT_COLUMNS} FROM event_items WHERE name LIKE ? ORDER BY name`,
-            [`%${q}%`]
-          )
-      : await db.promise().query(`SELECT ${SELECT_COLUMNS} FROM event_items ORDER BY name`);
+    const conditions = [];
+    const params = [];
+    if (q) {
+      conditions.push('name LIKE ?');
+      params.push(`%${q}%`);
+    }
+    if (dietType) {
+      conditions.push('diet_type = ?');
+      params.push(dietType);
+    }
+    const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+    const [rows] = await db
+      .promise()
+      .query(`SELECT ${SELECT_COLUMNS} FROM event_items${where} ORDER BY name`, params);
 
     // An empty catalogue is a normal state (not an error): the form's empty
     // state offers the inline "add item" flow.
@@ -75,7 +92,7 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ message: validation.message });
   }
 
-  const { name } = validation;
+  const { name, diet_type } = validation;
 
   try {
     // Fast path: an equivalent name already exists -> return it untouched.
@@ -90,11 +107,15 @@ router.post('/', async (req, res) => {
 
     const [result] = await db
       .promise()
-      .query('INSERT INTO event_items (name, unit) VALUES (?, ?)', [name, LEGACY_UNIT_VALUE]);
+      .query('INSERT INTO event_items (name, unit, diet_type) VALUES (?, ?, ?)', [
+        name,
+        LEGACY_UNIT_VALUE,
+        diet_type,
+      ]);
 
     return res.status(201).json({
       message: `"${name}" was added to the event item list.`,
-      item: { id: result.insertId, name },
+      item: { id: result.insertId, name, diet_type },
       duplicate: false,
     });
   } catch (error) {
