@@ -13,7 +13,11 @@ import {
   FaRegCalendarAlt,
 } from 'react-icons/fa';
 import dayjs from 'dayjs';
-import { EVENT_MENU_SECTIONS, groupMealItemsBySection } from '../utils/eventMenuSections';
+import {
+  EVENT_MENU_SECTIONS,
+  groupMealItemsBySection,
+  sortMealsByTypeOrder,
+} from '../utils/eventMenuSections';
 import Logo from '../assets/Logo.png';
 import { useReactToPrint } from 'react-to-print';
 
@@ -28,12 +32,15 @@ const PageWrapper = styled.div`
   flex-direction: column;
 
   /* In print the card fills the A4 portrait printable width exactly
-     (the react-to-print clone is laid out at screen width otherwise). */
+     (the react-to-print clone is laid out at screen width otherwise),
+     with nothing clipped by scrollport/overflow. */
   @media print {
-    max-width: none;
+    width: 100% !important;
+    max-width: none !important;
+    overflow: visible !important;
+    height: auto !important;
     margin: 0;
     padding: 0;
-    width: 100%;
   }
 `;
 
@@ -79,18 +86,24 @@ const EventCard = styled.div`
 
   /* View Event Menu prints on its own named A4 portrait page (see
      EventMenuPrintPageStyle below) — never the Dashboard's landscape
-     @page, and never via Ctrl+P either. The card keeps its exact
-     on-screen desktop format: full printable width, desktop padding
-     (the <=768px rules would otherwise shrink it, since the portrait
-     printable width is ~718px), and exact colours. */
+     @page, and never via Ctrl+P either. In print the card is a plain
+     block filling the printable width: Chromium ignores break-inside
+     avoidance on flex/grid children, so pagination happens between
+     block-level meal cards instead (flex/grid survive only inside
+     each meal card). Desktop format/colours are kept, tightened to
+     print sizes so each meal fits comfortably on the portrait page. */
   @media print {
     page: event-menu;
-    box-shadow: none;
-    width: 100%;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    overflow: visible !important;
+    height: auto !important;
     box-sizing: border-box;
-    padding: 32px 36px 36px;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+    box-shadow: none;
+    padding: 10px !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 `;
 
@@ -101,7 +114,7 @@ const EventCard = styled.div`
 // <style> so the @page rule reaches the page verbatim (CSS-in-JS
 // preprocessors can drop @page) and react-to-print copies it along.
 const EventMenuPrintPageStyle = () => (
-  <style>{'@page event-menu { size: A4 portrait; margin: 10mm; }'}</style>
+  <style>{'@page event-menu { size: A4 portrait; margin: 8mm; }'}</style>
 );
 
 // --- Card Header / Title ---
@@ -113,8 +126,9 @@ const TitleSection = styled.div`
   justify-content: center;
 
   @media print {
-    break-after: avoid;
-    page-break-after: avoid;
+    margin-bottom: 12px;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
   }
 `;
 
@@ -143,12 +157,12 @@ const EventTitle = styled.h1`
     }
   }
 
-  /* Exact on-screen desktop title in print (portrait width would
-     otherwise trigger the small-screen sizes above). */
+  /* Print-tightened title (same on-screen look, smaller on paper so
+     meals fit the portrait page without shrinking body text). */
   @media print {
-    font-size: 1.75rem;
+    font-size: 20px;
     .title-icon {
-      font-size: 1.9rem;
+      font-size: 22px;
     }
   }
 `;
@@ -178,8 +192,9 @@ const EventInfoRow = styled.div`
   @media print {
     flex-direction: row;
     align-items: center;
-    break-after: avoid;
-    page-break-after: avoid;
+    margin-bottom: 12px;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
   }
 `;
 
@@ -212,9 +227,9 @@ const InfoItem = styled.div`
   }
 
   @media print {
-    font-size: 1.28rem;
+    font-size: 12px;
     .info-icon {
-      font-size: 1.45rem;
+      font-size: 14px;
     }
   }
 `;
@@ -256,7 +271,7 @@ const DatePanel = styled.div`
 
   @media print {
     justify-content: flex-start;
-    padding: 16px 28px;
+    padding: 8px 12px;
   }
 `;
 
@@ -272,6 +287,10 @@ const DateMainText = styled.span`
   color: #103b5c;
   letter-spacing: 0.02em;
   text-transform: uppercase;
+
+  @media print {
+    font-size: 16px;
+  }
 `;
 
 const DateSubText = styled.span`
@@ -279,6 +298,10 @@ const DateSubText = styled.span`
   font-weight: 600;
   color: #103b5c;
   margin-top: 2px;
+
+  @media print {
+    font-size: 12px;
+  }
 `;
 
 // --- Meals & Menu Sections ---
@@ -288,6 +311,13 @@ const MealsList = styled.div`
   flex-direction: column;
   gap: 20px;
   margin-top: 4px;
+
+  /* Chromium ignores break avoidance inside flex/grid parents, so in
+     print the meal list is plain block flow: each MealCard paginates
+     as a block (flex/grid remain only inside each meal card). */
+  @media print {
+    display: block !important;
+  }
 `;
 
 const MealCard = styled.div`
@@ -298,10 +328,17 @@ const MealCard = styled.div`
   box-shadow: 0 1px 3px rgba(15, 55, 86, 0.04);
 
   /* A meal (heading + sections) prints whole whenever it fits a page;
-     oversized meals still split between sections, never mid-heading. */
+     oversized meals still split between sections, never mid-heading.
+     As a block child of the block meal list this is respected. */
   @media print {
-    break-inside: avoid;
-    page-break-inside: avoid;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    width: 100% !important;
+    margin-bottom: 10px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
   }
 `;
 
@@ -323,8 +360,10 @@ const MealHeader = styled.div`
   /* The meal heading (e.g. "Lunch") is never stranded at a page bottom:
      it always stays on the same page as the content that follows it. */
   @media print {
-    break-after: avoid;
-    page-break-after: avoid;
+    font-size: 14px;
+    padding: 8px 12px;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
   }
 `;
 
@@ -377,6 +416,13 @@ const MenuRows = styled.div`
   flex-direction: column;
   gap: 20px;
   padding: 16px 20px 20px;
+
+  /* Block flow in print (see MealsList) with tightened padding/gaps;
+     the grid middle row inside stays side-by-side. */
+  @media print {
+    display: block !important;
+    padding: 8px 10px;
+  }
 `;
 
 const MenuSection = styled.div`
@@ -386,8 +432,13 @@ const MenuSection = styled.div`
   background: #ffffff;
 
   @media print {
-    break-inside: avoid;
-    page-break-inside: avoid;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    margin-bottom: 8px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
   }
 `;
 
@@ -400,14 +451,20 @@ const MenuSectionHeader = styled.div`
   text-align: center;
 
   @media print {
-    break-after: avoid;
-    page-break-after: avoid;
+    font-size: 12px;
+    padding: 6px 10px;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
   }
 `;
 
 const MenuSectionBody = styled.div`
   background: ${(p) => p.$bg || '#ffffff'};
   padding: 8px 16px 12px;
+
+  @media print {
+    padding: 6px 10px;
+  }
 `;
 
 const MenuMiddleRow = styled.div`
@@ -424,8 +481,10 @@ const MenuMiddleRow = styled.div`
      small-screen layout the portrait width would otherwise trigger. */
   @media print {
     grid-template-columns: 1fr 1fr;
-    break-inside: avoid;
-    page-break-inside: avoid;
+    gap: 12px;
+    margin-bottom: 8px;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 `;
 
@@ -444,8 +503,10 @@ const MenuItemRow = styled.div`
   }
 
   @media print {
-    break-inside: avoid;
-    page-break-inside: avoid;
+    font-size: 12px;
+    padding: 4px 0;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   strong {
@@ -541,7 +602,7 @@ const EventDetail = () => {
     // (the named `event-menu` page above enforces the same in the
     // copied-styles iframe and for Ctrl+P).
     pageStyle: `
-      @page { size: A4 portrait; margin: 10mm; }
+      @page { size: A4 portrait; margin: 8mm; }
       @media print {
         body {
           -webkit-print-color-adjust: exact;
@@ -575,7 +636,10 @@ const EventDetail = () => {
   }
 
   const menuData = Array.isArray(event.meal_details) ? event.meal_details : [];
-  const nonEmptyMeals = menuData.filter((meal) => Array.isArray(meal?.items) && meal.items.length > 0);
+  // Standard meal types in their usual order; custom types after them.
+  const nonEmptyMeals = sortMealsByTypeOrder(
+    menuData.filter((meal) => Array.isArray(meal?.items) && meal.items.length > 0)
+  );
   const { formattedDate, weekday } = parseEventDateInfo(event.event_date, event.day);
 
   const attachmentFileName = `RMKStockMate_event_${String(event?.event_name || 'event').replace(/[^a-z0-9]+/gi, '_')}_${String(event?.event_date || '').slice(0, 10)}.pdf`;

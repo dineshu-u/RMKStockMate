@@ -23,6 +23,24 @@ const EVENT_MENU_SECTIONS = [
 
 const EVENT_MENU_SECTION_KEYS = EVENT_MENU_SECTIONS.map((s) => s.key);
 
+// Standard meal types in their usual display order. Custom meal types
+// (added from Add Event, stored in the meal_types table) sort after
+// these, preserving their stored relative order.
+const STANDARD_MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snacks', 'Beverages'];
+
+// Stable sort: known types first in STANDARD_MEAL_TYPES order, then any
+// custom/unknown meal types in their original relative order. Unknown
+// names are never dropped.
+const sortMealsByTypeOrder = (meals) => {
+  const rank = (meal) => {
+    const idx = STANDARD_MEAL_TYPES.findIndex(
+      (t) => t.toLowerCase() === String(meal?.mealType || '').trim().toLowerCase()
+    );
+    return idx === -1 ? STANDARD_MEAL_TYPES.length : idx;
+  };
+  return [...(Array.isArray(meals) ? meals : [])].sort((a, b) => rank(a) - rank(b));
+};
+
 const classifyEventItemSection = (item) => {
   const raw = String(item?.diet_type || item?.category || item?.type || item?.item_type || 'common')
     .trim()
@@ -73,7 +91,7 @@ const formatEventMenuText = (mealDetails) => {
     meals = [];
   }
   const lines = [];
-  (Array.isArray(meals) ? meals : [])
+  sortMealsByTypeOrder(Array.isArray(meals) ? meals : [])
     .filter((m) => Array.isArray(m?.items) && m.items.length > 0)
     .forEach((meal) => {
       const time = formatEventMealTime(meal.meal_time);
@@ -96,8 +114,10 @@ const formatEventMenuText = (mealDetails) => {
 module.exports = {
   EVENT_MENU_SECTIONS,
   EVENT_MENU_SECTION_KEYS,
+  STANDARD_MEAL_TYPES,
   classifyEventItemSection,
   groupMealItemsBySection,
   formatEventMealTime,
   formatEventMenuText,
+  sortMealsByTypeOrder,
 };

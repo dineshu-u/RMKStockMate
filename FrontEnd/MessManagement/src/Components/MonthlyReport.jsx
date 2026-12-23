@@ -30,6 +30,7 @@ const Container = styled.div`
   }
 
   @media print {
+    page: monthly;
     margin: 0;
     padding: 0;
     width: 100%;
@@ -41,9 +42,10 @@ const Container = styled.div`
   }
 `;
 
-// @page must be a top-level (unscoped) rule to take effect, hence GlobalStyle.
+// Named page (not a global unnamed @page) so this landscape sizing can
+// never override other reports' portrait prints (e.g. View Event Menu).
 const PrintPageStyle = createGlobalStyle`
-  @page { size: A4 landscape; margin: 6mm; }
+  @page monthly { size: A4 landscape; margin: 6mm; }
 `;
 
 const TableContainer = styled.div`

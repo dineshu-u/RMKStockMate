@@ -121,10 +121,20 @@ const validateEventPayload = (body) => {
     if (!meal || typeof meal !== 'object') {
       return { valid: false, message: `${label} must be an object.` };
     }
-    if (!MEAL_TYPES.includes(meal.mealType)) {
+    // Custom meal types are first-class: any non-empty name up to the
+    // catalogue length is accepted (the type itself lives in the
+    // meal_details JSON; the meal_types table is the reusable list).
+    const mealTypeName = String(meal.mealType ?? '').trim();
+    if (!mealTypeName) {
       return {
         valid: false,
-        message: `${label}.mealType must be one of: ${MEAL_TYPES.join(', ')}.`,
+        message: `${label}.mealType is required.`,
+      };
+    }
+    if (mealTypeName.length > 100) {
+      return {
+        valid: false,
+        message: `${label}.mealType must be 100 characters or fewer.`,
       };
     }
     if (!Array.isArray(meal.items) || meal.items.length === 0) {

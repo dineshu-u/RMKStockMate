@@ -173,6 +173,6 @@ describe('Dashboard Weekly Report single-page print tightening', () => {
 
     // The Weekly ReactToPrint pageStyle (8mm) is tighter than All Expenses (10mm).
     // Verified against the component source since pageStyle is a prop, not DOM.
-    expect(dashboardCss).toContain('@page {\n    size: A4 landscape;\n    margin: 8mm;');
+    expect(dashboardCss).toContain('@page dashboard {\n    size: A4 landscape;\n    margin: 8mm;');
   });
 });

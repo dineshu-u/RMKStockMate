@@ -106,7 +106,7 @@ const PrintEventDetail = () => {
           trigger={() => <PrintButton>Print Event Details</PrintButton>}
           content={() => eventDetailRef.current}
           pageStyle={`
-            @page { size: A4 portrait; margin: 10mm; }
+            @page { size: A4 portrait; margin: 8mm; }
             @media print {
               body {
                 -webkit-print-color-adjust: exact;

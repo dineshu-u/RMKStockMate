@@ -65,11 +65,11 @@ describe('View Event Menu print (A4 portrait, headings kept with content)', () =
     await screen.findByText('Gulab Jamun');
   };
 
-  it('Print button is configured with A4 portrait @page at 10mm margins', async () => {
+  it('Print button is configured with A4 portrait @page at 8mm margins', async () => {
     await renderDetail();
     expect(captured.options).not.toBeNull();
     expect(captured.options.pageStyle).toContain('size: A4 portrait');
-    expect(captured.options.pageStyle).toContain('margin: 10mm');
+    expect(captured.options.pageStyle).toContain('margin: 8mm');
   });
 
   it('named event-menu page is injected and applied to the print card', async () => {
@@ -80,7 +80,7 @@ describe('View Event Menu print (A4 portrait, headings kept with content)', () =
       .join('\n');
     expect(styleText).toContain('@page event-menu');
     expect(styleText).toContain('A4 portrait');
-    expect(styleText).toContain('margin: 10mm');
+    expect(styleText).toContain('margin: 8mm');
 
     const src = readSrc('EventDetail.jsx');
     expect(src).toContain('page: event-menu');
@@ -98,23 +98,54 @@ describe('View Event Menu print (A4 portrait, headings kept with content)', () =
     expect(src).toMatch(/const MenuMiddleRow = styled\.div`[\s\S]*?break-inside: avoid/);
   });
 
-  it('print keeps the exact on-screen desktop format (no small-screen stacking)', () => {
+  it('print keeps the on-screen desktop arrangement (no small-screen stacking), tightened', () => {
     const src = readSrc('EventDetail.jsx');
-    // Card fills the printable width at desktop padding.
-    expect(src).toMatch(/const EventCard = styled\.div`[\s\S]*?@media print \{[^}]*width: 100%[^}]*padding: 32px 36px 36px/s);
-    expect(src).toMatch(/const PageWrapper = styled\.div`[\s\S]*?@media print \{[^}]*max-width: none/s);
+    // Card fills the printable width with tightened print padding.
+    expect(src).toMatch(/const EventCard = styled\.div`[\s\S]*?@media print \{[^}]*width: 100% !important[^}]*padding: 10px !important/s);
+    expect(src).toMatch(/const PageWrapper = styled\.div`[\s\S]*?@media print \{[^}]*max-width: none !important/s);
     // Desktop row/columns restored in print even though portrait
     // printable width (~718px) is below the responsive breakpoints.
     expect(src).toMatch(/const EventInfoRow = styled\.div`[\s\S]*?@media print \{[^}]*flex-direction: row/s);
     expect(src).toMatch(/const MenuMiddleRow = styled\.div`[\s\S]*?@media print \{[^}]*grid-template-columns: 1fr 1fr/s);
-    expect(src).toMatch(/const EventTitle = styled\.h1`[\s\S]*?@media print \{[^}]*font-size: 1\.75rem/s);
+    expect(src).toMatch(/const EventTitle = styled\.h1`[\s\S]*?@media print \{[^}]*font-size: 20px/s);
     expect(src).toMatch(/const DatePanel = styled\.div`[\s\S]*?@media print \{[^}]*justify-content: flex-start/s);
   });
 
   it('PrintEventDetail wrapper also forces A4 portrait', () => {
     const src = readSrc('PrintEventDetail.jsx');
     expect(src).toContain('size: A4 portrait');
-    expect(src).toContain('margin: 10mm');
+    expect(src).toContain('margin: 8mm');
+  });
+
+  it('meal list paginates as block in print (Chromium flex/grid break bug)', () => {
+    const src = readSrc('EventDetail.jsx');
+    expect(src).toMatch(/const MealsList = styled\.div`[\s\S]*?@media print \{[^}]*display: block !important/s);
+    expect(src).toMatch(/const EventCard = styled\.div`[\s\S]*?@media print \{[^}]*display: block !important/s);
+    expect(src).toMatch(/const MealCard = styled\.div`[\s\S]*?break-inside: avoid !important/s);
+    expect(src).toMatch(/const MealHeader = styled\.div`[\s\S]*?break-after: avoid !important/s);
+    // Tightened print sizes/padding so meals fit the portrait page.
+    expect(src).toMatch(/const MenuItemRow = styled\.div`[\s\S]*?@media print \{[^}]*font-size: 12px/s);
+    expect(src).toMatch(/const PageWrapper = styled\.div`[\s\S]*?@media print \{[^}]*overflow: visible !important/s);
+  });
+
+  it('no global landscape @page leaks: Dashboard/Monthly use named pages', () => {
+    const dashboardCss = readFileSync(join(process.cwd(), 'src/Components/Dashboard.css'), 'utf8');
+    expect(dashboardCss).toContain('@page dashboard');
+    expect(dashboardCss).not.toMatch(/@page\s*\{[^}]*landscape/);
+    expect(dashboardCss).toContain('page: dashboard');
+
+    const monthly = readSrc('MonthlyReport.jsx');
+    expect(monthly).toContain('@page monthly');
+    expect(monthly).not.toMatch(/@page\s*\{[^}]*landscape/);
+    expect(monthly).toContain('page: monthly');
+  });
+
+  it('app chrome carries no-print and index.css hides it in print', () => {
+    expect(readSrc('NavBar.jsx')).toContain('<Header className="no-print">');
+    expect(readSrc('SideBar.jsx')).toContain('<SidebarContainer className="no-print">');
+    expect(readSrc('AgentDrawer.jsx')).toContain('className="no-print"');
+    const indexCss = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8');
+    expect(indexCss).toMatch(/@media print \{\s*\.no-print \{[^}]*display: none !important/s);
   });
 
   it('meal time formatting and sections still render (print source unchanged)', async () => {

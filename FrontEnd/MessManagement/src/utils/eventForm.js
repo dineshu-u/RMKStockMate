@@ -24,11 +24,17 @@ export const INSTITUTIONS = [
   'RMK Pathasala',
 ];
 
-// Existing approved meal types, unchanged. Item types are the Event Menu
-// sections in display order (see utils/eventMenuSections.js): Sweets on
-// top, Non-Veg/Veg in the middle, Common Items, then Desserts. Stored in
-// the meal_details JSON, so historical Veg/Non-Veg/Common rows stay valid.
+// Default meal types (seed set of the meal_types table, migration 010).
+// The form loads the live list from GET /event/meal-types and falls back
+// to these; custom types are first-class (any non-empty name validates).
 export const MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snacks', 'Beverages'];
+export const MEAL_TYPE_ENDPOINT = '/event/meal-types';
+export const MAX_MEAL_TYPE_LENGTH = 100;
+
+// Item types are the Event Menu sections in display order (see
+// utils/eventMenuSections.js): Sweets on top, Non-Veg/Veg in the middle,
+// Common Items, then Desserts. Stored in the meal_details JSON, so
+// historical Veg/Non-Veg/Common rows stay valid.
 export const ITEM_TYPES = ['Sweets', 'Non-Veg', 'Veg', 'Common', 'Desserts'];
 
 // Canonical event_items.diet_type values (one per menu section). Each
@@ -251,6 +257,32 @@ export const normalizeEventItems = (payload) => {
   return items.sort((a, b) => a.name.localeCompare(b.name));
 };
 
+// Normalizes the meal-type catalogue from GET /event/meal-types.
+// Accepts { mealTypes: [{ name }] }, a bare array of objects/strings, or
+// { data: [...] }. Rows keep server order (sort_order, name); duplicates
+// (case-insensitive) collapse to the first spelling, and any default
+// type missing from a partial response is appended so the dropdown is
+// never empty or missing the standards.
+export const normalizeMealTypes = (payload) => {
+  const raw = Array.isArray(payload) ? payload : payload?.mealTypes ?? payload?.data;
+  const seen = new Set();
+  const names = [];
+  (Array.isArray(raw) ? raw : []).forEach((entry) => {
+    const name = String(
+      typeof entry === 'string' ? entry : entry?.name ?? ''
+    ).replace(/\s+/g, ' ').trim();
+    if (!name || name.length > MAX_MEAL_TYPE_LENGTH) return;
+    const key = name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    names.push(name);
+  });
+  MEAL_TYPES.forEach((type) => {
+    if (!seen.has(type.toLowerCase())) names.push(type);
+  });
+  return names;
+};
+
 // Set of valid catalogue ids, used to reject stale or hand-typed selections.
 // Identity is the id, never the display name.
 export const eventItemIdSet = (items) => new Set((items ?? []).map((item) => item.id));
@@ -377,8 +409,13 @@ export const validateEventForm = (
 
   sections.forEach((section) => {
     const mealErrors = { mealType: '', items: {} };
-    if (!MEAL_TYPES.includes(section.mealType)) {
+    // Any non-empty name is valid (custom types included); the reusable
+    // list lives in the meal_types table, loaded by the form.
+    if (!String(section.mealType ?? '').trim()) {
       mealErrors.mealType = 'Select a meal type.';
+      pick(section.uid);
+    } else if (String(section.mealType).trim().length > MAX_MEAL_TYPE_LENGTH) {
+      mealErrors.mealType = `Meal type must be ${MAX_MEAL_TYPE_LENGTH} characters or fewer.`;
       pick(section.uid);
     }
     const items = Array.isArray(section.items) ? section.items : [];

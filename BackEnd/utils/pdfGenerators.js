@@ -3,6 +3,7 @@ const {
   EVENT_MENU_SECTIONS,
   groupMealItemsBySection,
   formatEventMealTime,
+  sortMealsByTypeOrder,
 } = require('./eventMenuSections');
 
 const PDF_DEBUG = process.env.PDF_DEBUG === '1' || !!process.env.PDF_DEBUG_DIR;
@@ -1823,8 +1824,11 @@ async function generateEventMenuPDF(ev) {
     meals = [];
   }
 
-  const nonEmptyMeals = (Array.isArray(meals) ? meals : []).filter(
-    (m) => Array.isArray(m?.items) && m.items.length > 0
+  // Standard meal types in their usual order; custom types after them.
+  const nonEmptyMeals = sortMealsByTypeOrder(
+    (Array.isArray(meals) ? meals : []).filter(
+      (m) => Array.isArray(m?.items) && m.items.length > 0
+    )
   );
 
   // Sections per meal, in canonical order (see utils/eventMenuSections.js):

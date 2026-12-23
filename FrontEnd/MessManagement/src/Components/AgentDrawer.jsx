@@ -544,6 +544,7 @@ function AgentDrawer() {
   return (
     <>
       <AskButton
+        className="no-print"
         type="button"
         $lifted={!isOpen && lifted}
         aria-expanded={isOpen}
@@ -555,6 +556,7 @@ function AgentDrawer() {
 
       {isOpen && (
         <DrawerPanel
+          className="no-print"
           ref={panelRef}
           $isDragging={isDragging}
           style={

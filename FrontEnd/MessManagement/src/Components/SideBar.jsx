@@ -108,7 +108,7 @@ const SideBar = () => {
   };
   const role=window.sessionStorage.getItem("role");
   return (
-    <SidebarContainer>
+    <SidebarContainer className="no-print">
       <SidebarList>
         <SidebarItem className={isActive('/dashboard')}>
           <Link to="/dashboard">

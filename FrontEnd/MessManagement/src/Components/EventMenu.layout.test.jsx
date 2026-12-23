@@ -8,6 +8,7 @@ import AddEvent from './AddEvent';
 import {
   classifyEventItemSection,
   groupMealItemsBySection,
+  sortMealsByTypeOrder,
 } from '../utils/eventMenuSections';
 import {
   addItem,
@@ -15,6 +16,7 @@ import {
   normalizeEventItems,
   normalizeDietType,
   filterEventItemsByDietType,
+  normalizeMealTypes,
 } from '../utils/eventForm';
 
 vi.mock('axios');
@@ -57,6 +59,20 @@ const setupAxios = () => {
         data: { institutions: [{ id: 1, name: 'RMK' }, { id: 2, name: 'RMD' }] },
       });
     }
+    if (u.includes('/event/meal-types')) {
+      return Promise.resolve({
+        data: {
+          mealTypes: [
+            { id: 1, name: 'Breakfast', sort_order: 1 },
+            { id: 2, name: 'Lunch', sort_order: 2 },
+            { id: 3, name: 'Dinner', sort_order: 3 },
+            { id: 4, name: 'Snacks', sort_order: 4 },
+            { id: 5, name: 'Beverages', sort_order: 5 },
+            { id: 6, name: 'High Tea', sort_order: 99 },
+          ],
+        },
+      });
+    }
     if (u.includes('/eventItems')) {
       return Promise.resolve({
         data: {
@@ -72,7 +88,14 @@ const setupAxios = () => {
     }
     return Promise.reject(new Error(`Unexpected GET ${url}`));
   });
-  axios.post.mockResolvedValue({ data: {} });
+  axios.post.mockImplementation((url, body) => {
+    if (String(url).includes('/event/meal-types')) {
+      return Promise.resolve({
+        data: { mealType: { id: 99, name: body?.name, sort_order: 99 }, duplicate: false },
+      });
+    }
+    return Promise.resolve({ data: {} });
+  });
   axios.put.mockResolvedValue({ data: {} });
 };
 
@@ -296,6 +319,100 @@ describe('Event Menu section order (Sweets -> Non-Veg | Veg -> Common Items -> D
     const commonCard = screen.getByRole('heading', { name: 'Common Items' }).parentElement;
     await waitFor(() =>
       expect(within(commonCard).getByDisplayValue('Tomato')).toBeInTheDocument()
+    );
+  });
+
+  it('normalizeMealTypes dedupes case-insensitively and keeps defaults present', () => {
+    expect(
+      normalizeMealTypes({
+        mealTypes: [{ name: 'Lunch' }, { name: 'lunch' }, { name: 'High Tea' }, 'Dinner'],
+      })
+    ).toEqual(['Lunch', 'High Tea', 'Dinner', 'Breakfast', 'Snacks', 'Beverages']);
+    expect(normalizeMealTypes(undefined)).toEqual([
+      'Breakfast',
+      'Lunch',
+      'Dinner',
+      'Snacks',
+      'Beverages',
+    ]);
+    // Standards sort first in usual order; customs after, stable.
+    const meals = [
+      { mealType: 'High Tea' },
+      { mealType: 'Dinner' },
+      { mealType: 'Breakfast' },
+      { mealType: 'Evening Snacks' },
+      { mealType: 'Lunch' },
+    ];
+    expect(sortMealsByTypeOrder(meals).map((m) => m.mealType)).toEqual([
+      'Breakfast',
+      'Lunch',
+      'Dinner',
+      'High Tea',
+      'Evening Snacks',
+    ]);
+  });
+
+  it('custom meal type: searchable combobox with inline + Add create', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(
+      <MemoryRouter initialEntries={['/dashboard/event']}>
+        <Routes>
+          <Route path="/dashboard/event" element={<AddEvent />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const input = await screen.findByLabelText('Meal Type *');
+    await user.click(input);
+
+    // Dynamically loaded catalogue (incl. previously saved custom type).
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'High Tea' })).toBeInTheDocument()
+    );
+
+    // Fuzzy/typo-tolerant filtering inside the dropdown.
+    await user.type(input, 'hihg tea');
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'High Tea' })).toBeInTheDocument()
+    );
+
+    // Exact match (case-insensitive) offers no create row.
+    await user.clear(input);
+    await user.type(input, 'lunch');
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'Lunch' })).toBeInTheDocument()
+    );
+    expect(screen.queryByRole('option', { name: /Add .lunch./i })).toBeNull();
+
+    // Non-matching name shows the single "+ Add ..." create option.
+    await user.clear(input);
+    await user.type(input, 'Evening Snacks');
+    const createRow = await screen.findByRole('option', { name: /Add .Evening Snacks./ });
+    await user.click(createRow);
+
+    // Saved via the backend and selected immediately; dropdown closes.
+    await waitFor(() => expect(screen.getByDisplayValue('Evening Snacks')).toBeInTheDocument());
+    expect(axios.post).toHaveBeenCalledWith(
+      expect.stringContaining('/event/meal-types'),
+      { name: 'Evening Snacks' }
+    );
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+
+    // Reopening shows the new type in the refreshed list (reusable).
+    await user.click(input);
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'Evening Snacks' })).toBeInTheDocument()
+    );
+    await user.keyboard('{Escape}');
+
+    // Enter on the highlighted create row also saves + selects.
+    await user.click(input);
+    await user.type(input, 'Festive Lunch');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByDisplayValue('Festive Lunch')).toBeInTheDocument());
+    expect(axios.post).toHaveBeenCalledWith(
+      expect.stringContaining('/event/meal-types'),
+      { name: 'Festive Lunch' }
     );
   });
 });

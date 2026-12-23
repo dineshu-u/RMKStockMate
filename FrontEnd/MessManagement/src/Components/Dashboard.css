@@ -93,9 +93,18 @@
 }
 
 @media print {
-  @page {
+  /* Named page: an unnamed landscape @page here would leak into every
+     other report's print (e.g. View Event Menu's A4 portrait). The
+     Dashboard print areas opt in via `page: dashboard` below; their
+     react-to-print pageStyles carry the same landscape/8mm sizing. */
+  @page dashboard {
     size: A4 landscape;
     margin: 8mm;
+  }
+
+  .dashboard-print-area,
+  .weekly-print-area {
+    page: dashboard;
   }
 
   .no-print {

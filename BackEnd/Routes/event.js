@@ -5,6 +5,10 @@ const { parseExpiryWindow, getExpiringVendors } = require('../utils/vendorExpiry
 const { generateEventMenuPDF, generateVendorListPDF } = require('../utils/pdfGenerators');
 const { sendEmail } = require('../utils/email');
 const { formatEventMenuText } = require('../utils/eventMenuSections');
+const {
+  DEFAULT_MEAL_TYPES,
+  validateMealTypeInput,
+} = require('../utils/mealTypes');
 const router = express.Router();
 
 router.post('/addevent', (req, res) => {
@@ -116,6 +120,125 @@ router.get('/eventdetail', (req, res) => {
     res.status(200).json({ ...event, meal_details: mealDetails });
   });
 });
+// ---------------------------------------------------------------------------
+// Meal types catalogue (custom meal types, migration 010)
+//
+//   GET  /event/meal-types -> { mealTypes: [{ id, name, sort_order, ... }] }
+//   POST /event/meal-types -> { mealType: {...}, duplicate?: true }
+//
+// The table is created/seeded on startup (same pattern as saved_emails in
+// Routes/Emails.js and migrations/010_meal_types.sql), so a fresh
+// database works without manually running the migration.
+// ---------------------------------------------------------------------------
+
+const CREATE_MEAL_TYPES_SQL = `
+  CREATE TABLE IF NOT EXISTS meal_types (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    sort_order INT DEFAULT 99,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )
+`;
+
+const MEAL_TYPE_SEEDS = DEFAULT_MEAL_TYPES.map((name, i) => [name, i + 1]);
+
+let ensureMealTypesPromise = null;
+function ensureMealTypesTable() {
+  if (!ensureMealTypesPromise) {
+    ensureMealTypesPromise = db
+      .promise()
+      .query(CREATE_MEAL_TYPES_SQL)
+      .then(() => db.promise().query('INSERT IGNORE INTO meal_types (name, sort_order) VALUES ?', [
+        MEAL_TYPE_SEEDS,
+      ]))
+      .then(() => undefined)
+      .catch((error) => {
+        ensureMealTypesPromise = null; // allow a later retry
+        throw error;
+      });
+  }
+  return ensureMealTypesPromise;
+}
+
+// Startup check: create/seed the table if missing (best-effort; handlers
+// also await it).
+ensureMealTypesTable().catch((error) => {
+  console.error('Meal types: could not ensure meal_types table on startup:', error.message);
+});
+
+const MEAL_TYPE_COLUMNS = 'id, name, sort_order, created_at';
+
+router.get('/meal-types', async (req, res) => {
+  try {
+    await ensureMealTypesTable();
+    const [rows] = await db
+      .promise()
+      .query(`SELECT ${MEAL_TYPE_COLUMNS} FROM meal_types ORDER BY sort_order, name`);
+    return res.status(200).json({ mealTypes: rows });
+  } catch (error) {
+    console.error('Error fetching meal types:', error);
+    return res.status(500).json({ message: 'Failed to fetch meal types' });
+  }
+});
+
+router.post('/meal-types', async (req, res) => {
+  const validation = validateMealTypeInput(req.body);
+  if (!validation.valid) {
+    return res.status(400).json({ message: validation.message });
+  }
+  const { name } = validation;
+
+  try {
+    await ensureMealTypesTable();
+
+    // Case-insensitive duplicate: return the existing row cleanly.
+    const [existing] = await db
+      .promise()
+      .query(`SELECT ${MEAL_TYPE_COLUMNS} FROM meal_types WHERE LOWER(name) = LOWER(?) LIMIT 1`, [
+        name,
+      ]);
+    if (existing.length) {
+      return res.status(200).json({
+        message: `"${existing[0].name}" is already in the meal type list.`,
+        mealType: existing[0],
+        duplicate: true,
+      });
+    }
+
+    const [result] = await db
+      .promise()
+      .query('INSERT INTO meal_types (name, sort_order) VALUES (?, ?)', [name, 99]);
+
+    return res.status(201).json({
+      message: `"${name}" was added to the meal type list.`,
+      mealType: { id: result.insertId, name, sort_order: 99 },
+      duplicate: false,
+    });
+  } catch (error) {
+    // Concurrent identical create lost the race; return the winning row.
+    if (error && error.code === 'ER_DUP_ENTRY') {
+      try {
+        const [rows] = await db
+          .promise()
+          .query(`SELECT ${MEAL_TYPE_COLUMNS} FROM meal_types WHERE LOWER(name) = LOWER(?) LIMIT 1`, [
+            name,
+          ]);
+        if (rows.length) {
+          return res.status(200).json({
+            message: `"${rows[0].name}" is already in the meal type list.`,
+            mealType: rows[0],
+            duplicate: true,
+          });
+        }
+      } catch (lookupError) {
+        console.error('Error resolving duplicate meal type:', lookupError);
+      }
+    }
+    console.error('Error creating meal type:', error);
+    return res.status(500).json({ message: 'Failed to save the meal type' });
+  }
+});
+
 router.post('/vendors', (req, res) => {
   const { name, address, license_no, validity } = req.body;
   const query = 'INSERT INTO vendors (name, address, license_no, validity) VALUES (?, ?, ?, ?)';

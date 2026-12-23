@@ -24,6 +24,22 @@ export const EVENT_MENU_SECTIONS = [
 
 export const EVENT_MENU_SECTION_KEYS = EVENT_MENU_SECTIONS.map((s) => s.key);
 
+// Standard meal types in their usual display order. Custom meal types
+// (user-added, stored in the meal_types table) sort after these,
+// preserving their stored relative order; unknown names are never
+// dropped. Mirrors BackEnd/utils/eventMenuSections.js.
+export const STANDARD_MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snacks', 'Beverages'];
+
+export const sortMealsByTypeOrder = (meals) => {
+  const rank = (meal) => {
+    const idx = STANDARD_MEAL_TYPES.findIndex(
+      (t) => t.toLowerCase() === String(meal?.mealType || '').trim().toLowerCase()
+    );
+    return idx === -1 ? STANDARD_MEAL_TYPES.length : idx;
+  };
+  return [...(Array.isArray(meals) ? meals : [])].sort((a, b) => rank(a) - rank(b));
+};
+
 // Section key for one meal item (see header comment for the rules).
 export const classifyEventItemSection = (item) => {
   const raw = String(item?.diet_type || item?.category || item?.type || item?.item_type || 'common')

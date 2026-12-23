@@ -41,3 +41,10 @@ textarea:focus-visible {
   outline: 3px solid #164863;
   outline-offset: 2px;
 }
+/* App chrome (navbar/sidebar/Ask Assistant/buttons marked .no-print)
+   never appears in any printout, whichever page triggers printing. */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

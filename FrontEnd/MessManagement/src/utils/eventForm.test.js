@@ -94,7 +94,7 @@ describe('normalizeEventItems', () => {
     const [item] = normalizeEventItems({
       items: [{ id: '4', name: '  Tomato  ' }],
     });
-    expect(item).toEqual({ id: 4, name: 'Tomato' });
+    expect(item).toEqual({ id: 4, name: 'Tomato', diet_type: 'common' });
   });
 
   it('drops rows that have no usable id, so nothing unpersistable is selectable', () => {
@@ -107,7 +107,7 @@ describe('normalizeEventItems', () => {
         { id: 5, name: 'Valid' },
       ],
     });
-    expect(items).toEqual([{ id: 5, name: 'Valid' }]);
+    expect(items).toEqual([{ id: 5, name: 'Valid', diet_type: 'common' }]);
   });
 
   it('de-duplicates by id and sorts by name', () => {
@@ -119,8 +119,8 @@ describe('normalizeEventItems', () => {
       ],
     });
     expect(items).toEqual([
-      { id: 1, name: 'apple' },
-      { id: 2, name: 'Zebra' },
+      { id: 1, name: 'apple', diet_type: 'common' },
+      { id: 2, name: 'Zebra', diet_type: 'common' },
     ]);
   });
 });

@@ -18,6 +18,8 @@ import {
   ITEM_TYPES,
   INSTITUTION_ENDPOINT,
   EVENT_ITEM_ENDPOINT,
+  MEAL_TYPE_ENDPOINT,
+  normalizeMealTypes,
   createMealSection,
   deriveDayFromDate,
   sanitizePeopleInput,
@@ -37,7 +39,7 @@ import {
   dietTypeForItemType,
   filterEventItemsByDietType,
 } from '../utils/eventForm';
-import { searchItems } from '../utils/itemSearch';
+import { searchItems, createFuzzyFilter } from '../utils/itemSearch';
 import {
   EVENT_MENU_SECTIONS,
   classifyEventItemSection,
@@ -625,6 +627,30 @@ const AddEvent = () => {
   // The inline "add a missing item" dialog. null when closed.
   const [addItemDraft, setAddItemDraft] = useState(null);
 
+  // Meal types: loaded from the meal_types table (GET /event/meal-types);
+  // the built-in defaults stay in place if that load fails.
+  const [mealTypeOptions, setMealTypeOptions] = useState(MEAL_TYPES);
+  // Meal Type is a single searchable combobox (same SearchableSelect as
+  // the item fields): options are the saved meal types, typing filters
+  // them with the shared fuzzy helper, and a non-matching typed name
+  // offers the inline "+ Add ..." create row.
+  const mealTypeSelectOptions = useMemo(
+    () => mealTypeOptions.map((name) => ({ value: name, label: name })),
+    [mealTypeOptions]
+  );
+  const mealTypeFilterFn = useCallback(
+    (options, query) => createFuzzyFilter(options, [{ name: 'label', weight: 1 }])(query),
+    []
+  );
+  // A section whose saved type is not in the loaded list (older event)
+  // keeps it as an option so it never disappears from the dropdown.
+  const mealTypeOptionsFor = (current) => {
+    if (!current) return mealTypeSelectOptions;
+    return mealTypeSelectOptions.some((o) => o.value.toLowerCase() === current.toLowerCase())
+      ? mealTypeSelectOptions
+      : [...mealTypeSelectOptions, { value: current, label: current }];
+  };
+
   const mealsRef = useRef(null);
   // Synchronous guard: `submitting` state alone cannot stop a second submit that
   // happens before React re-renders the disabled button.
@@ -662,10 +688,21 @@ const AddEvent = () => {
     }
   }, []);
 
+  const loadMealTypes = useCallback(async () => {
+    try {
+      const response = await axios.get(`${API_URL}${MEAL_TYPE_ENDPOINT}`);
+      setMealTypeOptions(normalizeMealTypes(response.data));
+    } catch (error) {
+      console.error('Error fetching meal types:', error);
+      // Keep the built-in defaults so the form stays usable.
+    }
+  }, []);
+
   useEffect(() => {
     loadInstitutions();
     loadEventItems();
-  }, [loadInstitutions, loadEventItems]);
+    loadMealTypes();
+  }, [loadInstitutions, loadEventItems, loadMealTypes]);
 
   // Escape closes the add-item dialog; the event form underneath is untouched.
   useEffect(() => {
@@ -795,6 +832,39 @@ const AddEvent = () => {
 
   const handleAddItemField = (patch) => {
     setAddItemDraft((prev) => (prev ? { ...prev, ...patch, error: '' } : prev));
+  };
+
+  // Inline create from the Meal Type combobox: saves the typed name via
+  // POST /event/meal-types, refreshes the options, and selects it in
+  // this section right away (the combobox closes itself on create).
+  const handleCreateMealType = async (mealUid, rawName) => {
+    const name = normalizeItemName(rawName);
+    if (!name) return;
+    if (name.length > 100) {
+      toast.error('Meal type must be 100 characters or fewer.');
+      return;
+    }
+    try {
+      const response = await axios.post(`${API_URL}${MEAL_TYPE_ENDPOINT}`, { name });
+      const savedName = normalizeItemName(response.data?.mealType?.name || name);
+      setMealTypeOptions((prev) =>
+        normalizeMealTypes({
+          mealTypes: [...prev.map((n) => ({ name: n })), { name: savedName }],
+        })
+      );
+      setMealSections((prev) => updateMeal(prev, mealUid, { mealType: savedName }));
+      if (response.data?.duplicate) {
+        toast.info(response.data.message || `"${savedName}" is already in the meal type list.`);
+      } else {
+        toast.success(`"${savedName}" added to the meal type list.`);
+      }
+    } catch (error) {
+      console.error('Error saving custom meal type:', error);
+      toast.error(
+        error?.response?.data?.message ||
+          'Could not save the meal type. Please check the connection and try again.'
+      );
+    }
   };
 
   const handleSaveNewItem = async () => {
@@ -1191,27 +1261,25 @@ const AddEvent = () => {
                 <MealHeader>
                   <FormGroup className="meal-type">
                     <Label htmlFor={`meal-type-${mealSection.uid}`}>Meal Type *</Label>
-                    <Select
+                    <SearchableSelect
                       id={`meal-type-${mealSection.uid}`}
                       value={mealSection.mealType}
-                      onChange={(e) =>
+                      onChange={(value) =>
                         setMealSections((prev) =>
-                          updateMeal(prev, mealSection.uid, { mealType: e.target.value })
+                          updateMeal(prev, mealSection.uid, { mealType: value })
                         )
                       }
-                      aria-invalid={mealErrors?.mealType ? true : undefined}
-                      aria-describedby={
+                      options={mealTypeOptionsFor(mealSection.mealType)}
+                      placeholder="Select Meal Type"
+                      filterFn={mealTypeFilterFn}
+                      allowCreate
+                      onCreateNew={(query) => handleCreateMealType(mealSection.uid, query)}
+                      invalid={!!mealErrors?.mealType}
+                      describedBy={
                         mealErrors?.mealType ? `meal-type-error-${mealSection.uid}` : undefined
                       }
                       required
-                    >
-                      <option value="">Select Meal Type</option>
-                      {MEAL_TYPES.map((type) => (
-                        <option key={type} value={type}>
-                          {type}
-                        </option>
-                      ))}
-                    </Select>
+                    />
                     <ItemError
                       id={`meal-type-error-${mealSection.uid}`}
                       message={mealErrors?.mealType}

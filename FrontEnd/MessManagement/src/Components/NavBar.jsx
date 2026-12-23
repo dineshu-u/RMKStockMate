@@ -95,7 +95,7 @@ function NavBar() {
   };
 
   return (
-    <Header>
+    <Header className="no-print">
       <Left>
         <Logo src={logo} alt="Logo" />
         <LogoLink href="/dashboard">
