@@ -93,7 +93,8 @@ describe('View Event Menu print (A4 portrait, headings kept with content)', () =
     expect(src).toMatch(/const MealHeader = styled\.div`[\s\S]*?break-after: avoid/);
     expect(src).toMatch(/const MenuSectionHeader = styled\.div`[\s\S]*?break-after: avoid/);
     // Whole meal cards and sections do not split when they fit a page.
-    expect(src).toMatch(/const MealCard = styled\.div`[\s\S]*?break-inside: avoid/);
+    // (Whole-meal break-inside: avoid was removed — see the
+    // blank-first-page regression test below.)
     expect(src).toMatch(/const MenuSection = styled\.div`[\s\S]*?break-inside: avoid/);
     expect(src).toMatch(/const MenuMiddleRow = styled\.div`[\s\S]*?break-inside: avoid/);
   });
@@ -121,11 +122,33 @@ describe('View Event Menu print (A4 portrait, headings kept with content)', () =
     const src = readSrc('EventDetail.jsx');
     expect(src).toMatch(/const MealsList = styled\.div`[\s\S]*?@media print \{[^}]*display: block !important/s);
     expect(src).toMatch(/const EventCard = styled\.div`[\s\S]*?@media print \{[^}]*display: block !important/s);
-    expect(src).toMatch(/const MealCard = styled\.div`[\s\S]*?break-inside: avoid !important/s);
     expect(src).toMatch(/const MealHeader = styled\.div`[\s\S]*?break-after: avoid !important/s);
     // Tightened print sizes/padding so meals fit the portrait page.
     expect(src).toMatch(/const MenuItemRow = styled\.div`[\s\S]*?@media print \{[^}]*font-size: 12px/s);
     expect(src).toMatch(/const PageWrapper = styled\.div`[\s\S]*?@media print \{[^}]*overflow: visible !important/s);
+  });
+
+  it('no blank first page: break-inside avoid only on small units, never outer wrappers', () => {
+    const src = readSrc('EventDetail.jsx');
+    const blockOf = (name) => {
+      const start = src.indexOf(`const ${name} = styled.`);
+      expect(start).toBeGreaterThan(-1);
+      const end = src.indexOf('`;', start);
+      return src.slice(start, end);
+    };
+    // Outer wrappers and the whole meal card must stay splittable so
+    // the date + first meal start right under the title on page 1.
+    ['EventCard', 'PageWrapper', 'MealsList', 'MealCard', 'MenuRows'].forEach((name) => {
+      expect(blockOf(name)).not.toContain('break-inside: avoid');
+    });
+    // Small units keep it: category cards, Non-Veg|Veg row, item rows.
+    ['MenuSection', 'MenuMiddleRow', 'MenuItemRow'].forEach((name) => {
+      expect(blockOf(name)).toContain('break-inside: avoid !important');
+    });
+    // Headings stay attached to their content.
+    ['TitleSection', 'EventInfoRow', 'MealHeader', 'MenuSectionHeader'].forEach((name) => {
+      expect(blockOf(name)).toContain('break-after: avoid !important');
+    });
   });
 
   it('no global landscape @page leaks: Dashboard/Monthly use named pages', () => {

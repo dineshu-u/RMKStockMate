@@ -126,7 +126,7 @@ const TitleSection = styled.div`
   justify-content: center;
 
   @media print {
-    margin-bottom: 12px;
+    margin-bottom: 8px;
     break-after: avoid !important;
     page-break-after: avoid !important;
   }
@@ -172,6 +172,10 @@ const TitleDivider = styled.hr`
   border: none;
   border-top: 1px solid #eef2f5;
   margin: 20px 0 0 0;
+
+  @media print {
+    margin-top: 10px;
+  }
 `;
 
 // --- Event Information (Left info + Right date panel) ---
@@ -192,7 +196,7 @@ const EventInfoRow = styled.div`
   @media print {
     flex-direction: row;
     align-items: center;
-    margin-bottom: 12px;
+    margin-bottom: 8px;
     break-after: avoid !important;
     page-break-after: avoid !important;
   }
@@ -327,12 +331,12 @@ const MealCard = styled.div`
   overflow: hidden;
   box-shadow: 0 1px 3px rgba(15, 55, 86, 0.04);
 
-  /* A meal (heading + sections) prints whole whenever it fits a page;
-     oversized meals still split between sections, never mid-heading.
-     As a block child of the block meal list this is respected. */
+  /* The whole meal card stays splittable between sections: forcing it
+     unbroken would push a tall first meal entirely to page 2, leaving
+     page 1 blank after the title. Each section and heading keeps its
+     own avoidance below, so the first meal always starts right
+     beneath the date header on page 1. */
   @media print {
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
     width: 100% !important;
     margin-bottom: 10px;
 
@@ -547,8 +551,11 @@ const PrintHeader = styled.div`
     margin: 0;
   }
 
+  /* Tightened in print so the title/date/first meal share page 1. */
   @media print {
     display: block;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
   }
 `;
 
