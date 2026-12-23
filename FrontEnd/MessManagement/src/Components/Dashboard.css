@@ -81,11 +81,32 @@
 }
 
 .dashboard-print-btn-weekly {
-  background-color: #139402;
+  background-color: #15803d;
 }
 
 .dashboard-print-btn-weekly:hover {
-  background-color: #3a900f;
+  background-color: #166534;
+}
+
+.dashboard-email-btn-all {
+  background-color: #1d4ed8;
+}
+
+.dashboard-email-btn-all:hover {
+  background-color: #1e40af;
+}
+
+.dashboard-email-btn-weekly {
+  background-color: #6d28d9;
+}
+
+.dashboard-email-btn-weekly:hover {
+  background-color: #5b21b6;
+}
+
+.dashboard-print-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .dashboard-print-only {

@@ -7,6 +7,8 @@ const {
   generateCategoryComparisonPDF,
   generateMonthlyMatrixComparisonPDF,
   generateAttendancePDF,
+  generateAllExpensesPDF,
+  generateWeeklyExpensePDF,
 } = require('../utils/pdfGenerators');
 
 const period = (rmk, rmd, rmkcet, school, issued) => ({
@@ -130,6 +132,70 @@ test('generateEventMenuPDF produces a valid PDF with 1-, 2-, 3-column and empty 
   });
   assert.ok(Buffer.isBuffer(buf) && buf.length > 500);
   assert.equal(buf.slice(0, 5).toString('ascii'), '%PDF-');
+});
+
+const weeklyExpenseRows = (count) =>
+  ['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22']
+    .map((date, i) => ({ date, count: count ? 1000 * (i + 1) : 0 }));
+
+const expenseCategories = [
+  { name: 'RICE', value: 7000 },
+  { name: 'VEGETABLES', value: 2000 },
+  { name: 'MEAT', value: 900 },
+  { name: 'OIL', value: 60 },
+  { name: 'SPICE', value: 30 },
+  { name: 'SALT', value: 10 },
+];
+
+function assertSinglePagePDF(buf) {
+  assert.equal(buf.slice(0, 5).toString('ascii'), '%PDF-');
+  assert.ok(buf.length > 1000);
+  assert.match(buf.toString('latin1'), /\/Count 1\b/);
+}
+
+test('generateAllExpensesPDF produces a valid single-page PDF for normal data', async () => {
+  const buf = await generateAllExpensesPDF({
+    today: expenseCategories.slice(0, 2),
+    monthly: expenseCategories,
+    weekly: weeklyExpenseRows(true),
+  });
+  assertSinglePagePDF(buf);
+});
+
+test('generateAllExpensesPDF handles Rs. 0 / empty / NaN data cleanly', async () => {
+  const empty = await generateAllExpensesPDF({
+    today: [],
+    monthly: [],
+    weekly: weeklyExpenseRows(false),
+  });
+  const noData = await generateAllExpensesPDF({});
+  const nanData = await generateAllExpensesPDF({
+    today: [{ name: 'BROKEN', value: NaN }, { name: 'INFINITE', value: Infinity }],
+    monthly: [{ name: null, value: 'not-a-number' }],
+    weekly: [{ date: '2026-12-16', count: NaN }, { count: undefined }],
+  });
+  for (const buf of [empty, noData, nanData]) assertSinglePagePDF(buf);
+});
+
+test('generateWeeklyExpensePDF produces a valid single-page PDF for normal data', async () => {
+  const buf = await generateWeeklyExpensePDF({
+    weekly: weeklyExpenseRows(true),
+    weeklyCategories: expenseCategories,
+  });
+  assertSinglePagePDF(buf);
+});
+
+test('generateWeeklyExpensePDF handles Rs. 0 / empty / NaN data cleanly', async () => {
+  const empty = await generateWeeklyExpensePDF({
+    weekly: weeklyExpenseRows(false),
+    weeklyCategories: [],
+  });
+  const noData = await generateWeeklyExpensePDF({});
+  const nanData = await generateWeeklyExpensePDF({
+    weekly: [{ date: null, count: Infinity }],
+    weeklyCategories: [{ name: 'BROKEN', value: NaN }],
+  });
+  for (const buf of [empty, noData, nanData]) assertSinglePagePDF(buf);
 });
 
 test('generateVendorListPDF produces valid PDFs for populated and empty lists', async () => {

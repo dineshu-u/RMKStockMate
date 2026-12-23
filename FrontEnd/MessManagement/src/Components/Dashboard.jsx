@@ -9,12 +9,214 @@ import dayjs from 'dayjs';
 import { authFetchHeaders } from '../utils/auth';
 import VendorExpiryModal from './VendorExpiryModal';
 import { STOCK_UPDATED_EVENT } from '../utils/liveStock';
+import axios from 'axios';
+import styled from 'styled-components';
+import SavedEmailPicker from './SavedEmailPicker';
+import { ToastContainer, toast } from 'react-toastify';
+import 'react-toastify/dist/ReactToastify.css';
+
+// Email modal — same shared pattern as the Reports email modals
+// (PrintMonthlyReport / PrintItemReport / ...): SavedEmailPicker with the
+// saved_emails address book, subject/message fields, an attachment preview,
+// and toast success/error feedback, plus a step-2 confirmation popup.
+const EmailModalOverlay = styled.div`
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+`;
+
+const EmailModal = styled.div`
+  background: white;
+  border-radius: 12px;
+  padding: 30px;
+  width: 92%;
+  max-width: 560px;
+  box-sizing: border-box;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+  animation: slideIn 0.2s ease-out;
+
+  @keyframes slideIn {
+    from {
+      opacity: 0;
+      transform: translateY(-20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+`;
+
+const EmailModalTitle = styled.h2`
+  margin: 0 0 10px;
+  color: #164863;
+  font-size: 1.4rem;
+`;
+
+const EmailModalSubtitle = styled.p`
+  margin: 0 0 25px;
+  color: #64748b;
+  font-size: 0.95rem;
+`;
+
+const EmailFormGroup = styled.div`
+  margin-bottom: 20px;
+`;
+
+const EmailLabel = styled.label`
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: #334155;
+  font-size: 0.9rem;
+`;
+
+const EmailInput = styled.input`
+  width: 100%;
+  padding: 12px 14px;
+  border: 2px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 1rem;
+  box-sizing: border-box;
+  transition: border-color 0.2s, box-shadow 0.2s;
+
+  &:focus {
+    outline: none;
+    border-color: #164863;
+    box-shadow: 0 0 0 3px rgba(22, 72, 99, 0.15);
+  }
+
+  &::placeholder {
+    color: #94a3b8;
+  }
+`;
+
+const EmailTextArea = styled.textarea`
+  width: 100%;
+  padding: 12px 14px;
+  border: 2px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 1rem;
+  box-sizing: border-box;
+  font-family: inherit;
+  resize: vertical;
+  min-height: 80px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+
+  &:focus {
+    outline: none;
+    border-color: #164863;
+    box-shadow: 0 0 0 3px rgba(22, 72, 99, 0.15);
+  }
+`;
+
+const EmailAttachmentInfo = styled.div`
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 25px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  font-size: 0.9rem;
+  color: #475569;
+
+  svg {
+    color: #164863;
+    flex-shrink: 0;
+  }
+`;
+
+const EmailAttachmentFileName = styled.span`
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+`;
+
+const EmailConfirmRow = styled.div`
+  margin-bottom: 14px;
+  font-size: 0.95rem;
+  color: #334155;
+`;
+
+const EmailConfirmValue = styled.span`
+  font-weight: 600;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+`;
+
+const EmailModalActions = styled.div`
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+`;
+
+const EmailCancelButton = styled.button`
+  background-color: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  padding: 12px 24px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: all 0.2s;
+
+  &:hover {
+    background-color: #e2e8f0;
+  }
+`;
+
+const EmailSendModalButton = styled.button`
+  background-color: #164863;
+  border: none;
+  color: white;
+  padding: 12px 24px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background-color 0.2s;
+
+  &:hover:not(:disabled) {
+    background-color: #0d3449;
+  }
+
+  &:disabled {
+    background-color: #94a3b8;
+    cursor: not-allowed;
+  }
+`;
 function DashBoard() {
     const [barGraphData, setBarGraphData] = useState([]);
     const [pieChartData, setPieChartData] = useState([]);
     const [lineChartData, setLineChartData] = useState([]);
     const [weeklyCategoryData, setWeeklyCategoryData] = useState([]);
     const [attendanceData, setAttendanceData] = useState(null);
+    // Dashboard expense email modal (shared Reports pattern): 'all' | 'weekly',
+    // step 1 = recipient form, step 2 = confirmation popup.
+    const [emailModalOpen, setEmailModalOpen] = useState(false);
+    const [emailReportType, setEmailReportType] = useState('all');
+    const [emailStep, setEmailStep] = useState(1);
+    const [recipientEmail, setRecipientEmail] = useState('');
+    const [emailSubject, setEmailSubject] = useState('');
+    const [emailMessage, setEmailMessage] = useState('');
+    const [isSendingEmail, setIsSendingEmail] = useState(false);
     const allExpensesRef = useRef(null);
     const weeklyExpenseRef = useRef(null);
     // Weekly print charts only: Recharts' SVG surface defaults to
@@ -183,6 +385,79 @@ function DashBoard() {
         await new Promise((resolve) => setTimeout(resolve, 0));
     };
 
+    const isWeeklyEmail = emailReportType === 'weekly';
+    const emailToday = dayjs().format('YYYY-MM-DD');
+    const emailAttachmentFileName = isWeeklyEmail
+        ? `RMKStockMate_Weekly_Expense_${emailToday}.pdf`
+        : `RMKStockMate_All_Expenses_${emailToday}.pdf`;
+
+    const validateEmail = (email) => {
+        const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        return regex.test(email);
+    };
+
+    const openEmailModal = (reportType) => {
+        setEmailReportType(reportType);
+        setEmailStep(1);
+        setRecipientEmail('');
+        setEmailSubject(
+            reportType === 'weekly'
+                ? 'RMKStockMate - Weekly Expense Report'
+                : 'RMKStockMate - All Expenses Report'
+        );
+        setEmailMessage(
+            reportType === 'weekly'
+                ? 'Please find attached the Weekly Expense Report.'
+                : 'Please find attached the All Expenses Report.'
+        );
+        setEmailModalOpen(true);
+    };
+
+    const closeEmailModal = () => {
+        if (isSendingEmail) return;
+        setEmailModalOpen(false);
+        setEmailStep(1);
+        setRecipientEmail('');
+    };
+
+    // Step 1 -> step 2 confirmation (Reports-style recipient validation).
+    const handleReviewEmail = () => {
+        if (!validateEmail(recipientEmail.trim())) {
+            toast.error('Please enter a valid email address, like name@example.com.');
+            return;
+        }
+        setEmailStep(2);
+    };
+
+    const handleSendExpenseEmail = async () => {
+        const email = recipientEmail.trim();
+        if (!validateEmail(email)) {
+            toast.error('Please enter a valid email address, like name@example.com.');
+            return;
+        }
+        setIsSendingEmail(true);
+        try {
+            const endpoint = isWeeklyEmail
+                ? '/graph/send-weekly-expense-email'
+                : '/graph/send-all-expenses-email';
+            await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}${endpoint}`, {
+                recipientEmail: email,
+                subject: emailSubject.trim(),
+                message: emailMessage.trim(),
+            });
+            toast.success(`Report sent successfully to ${email}`);
+            setEmailModalOpen(false);
+            setEmailStep(1);
+            setRecipientEmail('');
+        } catch (error) {
+            console.error('Error sending expense report:', error);
+            const errorMsg = error.response?.data?.message || 'Sorry, the email could not be sent. Please check the email address and try again.';
+            toast.error(errorMsg);
+        } finally {
+            setIsSendingEmail(false);
+        }
+    };
+
 
     return (
         <div>
@@ -198,6 +473,14 @@ function DashBoard() {
                     onBeforeGetContent={() => refetchBeforePrint()}
                     pageStyle="@page { size: landscape; margin: 8mm; }"
                 />
+                <button
+                    type="button"
+                    className="dashboard-print-btn dashboard-email-btn-all"
+                    onClick={() => openEmailModal('all')}
+                    disabled={isSendingEmail}
+                >
+                    Email All Expenses
+                </button>
                 <ReactToPrint
                     trigger={() => (
                         <button type="button" className="dashboard-print-btn dashboard-print-btn-weekly">
@@ -208,6 +491,14 @@ function DashBoard() {
                     onBeforeGetContent={() => refetchBeforePrint()}
                     pageStyle="@page { size: landscape; margin: 8mm; }"
                 />
+                <button
+                    type="button"
+                    className="dashboard-print-btn dashboard-email-btn-weekly"
+                    onClick={() => openEmailModal('weekly')}
+                    disabled={isSendingEmail}
+                >
+                    Email Weekly Expense
+                </button>
             </div>
             <div ref={allExpensesRef} className="grid-container dashboard-print-area print-all-expenses-report">
                 <div className="dashboard-print-only all-exp-header" style={{ textAlign: 'center', marginBottom: 16 }}>
@@ -485,6 +776,97 @@ function DashBoard() {
                     )}
                 </div>
             )}
+
+            {emailModalOpen && (
+                <EmailModalOverlay className="no-print" onClick={closeEmailModal}>
+                    <EmailModal onClick={(e) => e.stopPropagation()}>
+                        {emailStep === 1 ? (
+                            <>
+                                <EmailModalTitle>
+                                    {isWeeklyEmail ? 'Send Weekly Expense Report' : 'Send All Expenses Report'}
+                                </EmailModalTitle>
+                                <EmailModalSubtitle>Enter recipient details to send the report via email</EmailModalSubtitle>
+
+                                <SavedEmailPicker
+                                    value={recipientEmail}
+                                    onChange={(value) => setRecipientEmail(value)}
+                                    scopeCategory="general"
+                                />
+
+                                <EmailFormGroup>
+                                    <EmailLabel htmlFor="dashboardEmailSubject">Subject</EmailLabel>
+                                    <EmailInput
+                                        id="dashboardEmailSubject"
+                                        type="text"
+                                        value={emailSubject}
+                                        onChange={(e) => setEmailSubject(e.target.value)}
+                                    />
+                                </EmailFormGroup>
+
+                                <EmailFormGroup>
+                                    <EmailLabel htmlFor="dashboardEmailMessage">Message (Optional)</EmailLabel>
+                                    <EmailTextArea
+                                        id="dashboardEmailMessage"
+                                        value={emailMessage}
+                                        onChange={(e) => setEmailMessage(e.target.value)}
+                                        placeholder="Optional message to include in the email..."
+                                    />
+                                </EmailFormGroup>
+
+                                <EmailAttachmentInfo>
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                        <polyline points="14 2 14 8 20 8"></polyline>
+                                        <line x1="16" y1="13" x2="8" y2="13"></line>
+                                        <line x1="16" y1="17" x2="8" y2="17"></line>
+                                        <polyline points="10 9 9 9 8 9"></polyline>
+                                    </svg>
+                                    <EmailAttachmentFileName title={emailAttachmentFileName}>{emailAttachmentFileName}</EmailAttachmentFileName>
+                                </EmailAttachmentInfo>
+
+                                <EmailModalActions>
+                                    <EmailCancelButton onClick={closeEmailModal} disabled={isSendingEmail}>Cancel</EmailCancelButton>
+                                    <EmailSendModalButton onClick={handleReviewEmail} disabled={isSendingEmail}>
+                                        {isSendingEmail ? 'Sending...' : 'Send Email'}
+                                    </EmailSendModalButton>
+                                </EmailModalActions>
+                            </>
+                        ) : (
+                            <>
+                                <EmailModalTitle>Confirm Email</EmailModalTitle>
+                                <EmailModalSubtitle>Please confirm the details below before sending.</EmailModalSubtitle>
+
+                                <EmailConfirmRow>
+                                    To: <EmailConfirmValue>{recipientEmail.trim()}</EmailConfirmValue>
+                                </EmailConfirmRow>
+                                <EmailConfirmRow>
+                                    Subject: <EmailConfirmValue>{emailSubject.trim()}</EmailConfirmValue>
+                                </EmailConfirmRow>
+
+                                <EmailAttachmentInfo>
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                        <polyline points="14 2 14 8 20 8"></polyline>
+                                        <line x1="16" y1="13" x2="8" y2="13"></line>
+                                        <line x1="16" y1="17" x2="8" y2="17"></line>
+                                        <polyline points="10 9 9 9 8 9"></polyline>
+                                    </svg>
+                                    <EmailAttachmentFileName title={emailAttachmentFileName}>{emailAttachmentFileName}</EmailAttachmentFileName>
+                                </EmailAttachmentInfo>
+
+                                <EmailModalActions>
+                                    <EmailCancelButton onClick={() => setEmailStep(1)} disabled={isSendingEmail}>Back</EmailCancelButton>
+                                    <EmailSendModalButton onClick={handleSendExpenseEmail} disabled={isSendingEmail}>
+                                        {isSendingEmail ? 'Sending...' : 'Send Email'}
+                                    </EmailSendModalButton>
+                                </EmailModalActions>
+                            </>
+                        )}
+                    </EmailModal>
+                </EmailModalOverlay>
+            )}
+
+            <ToastContainer position="top-right" autoClose={4000} />
         </div>
     );
 }

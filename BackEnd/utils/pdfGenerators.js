@@ -2010,7 +2010,584 @@ async function generateVendorListPDF(vendors = [], subtitle = 'All Vendors') {
   return docToBuffer(doc);
 }
 
+// ---------------------------------------------------------------------
+// Dashboard expense PDFs (emailed from the Dashboard toolbar).
+//
+// These mirror the printed Dashboard layouts ("Print All Expenses" /
+// "Print Weekly Expense" in Dashboard.jsx) as crisp vector drawings on a
+// single A4 landscape page each. Helvetica (WinAnsi) has no ₹ glyph (see
+// generateItemComparisonPDF), so amounts are drawn with the "Rs." label
+// used by every other PDF in this file; the ₹0 empty states therefore
+// read "Rs. 0.00".
+//
+// Data shapes (all optional / tolerant):
+//   generateAllExpensesPDF({
+//     today:   [{ name, value }],          // aliases: todayData, barGraphData
+//     monthly: [{ name, value }],          // aliases: monthlyData, pieChartData
+//     weekly:  [{ date, count|value }],    // aliases: lineChartData, last7Days
+//   })
+//   generateWeeklyExpensePDF({
+//     weekly:           [{ date, count|value }],
+//     weeklyCategories: [{ name, value }], // aliases: weeklyCategoryData
+//   })
+// Every coordinate is finite-checked before it reaches PDFKit, and zero /
+// empty datasets render the same clean empty states as the dashboard.
+// ---------------------------------------------------------------------
+
+const EXPENSE_DONUT_COLORS = [
+  '#0f4c6c', '#15803d', '#b91c1c', '#b45309', '#6d28d9',
+  '#0e7490', '#be123c', '#4338ca', '#4d7c0f', '#374151',
+];
+const EXPENSE_OTHER_COLOR = '#374151';
+
+function expNum(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function expFinite(v, fallback = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function expInr(v) {
+  return expNum(v).toLocaleString('en-IN');
+}
+
+function expMoney(v) {
+  return `Rs. ${expInr(v)}`;
+}
+
+const expTrim2 = (n) => parseFloat(Number(n).toFixed(2)).toString();
+
+// Compact axis label (mirrors the dashboard's formatINRShort, with Rs.).
+function expShort(v) {
+  const n = expNum(v);
+  const abs = Math.abs(n);
+  if (abs >= 1e7) return `Rs. ${expTrim2(n / 1e7)} Cr`;
+  if (abs >= 1e5) return `Rs. ${expTrim2(n / 1e5)} L`;
+  if (abs >= 1e3) return `Rs. ${expTrim2(n / 1e3)}k`;
+  return `Rs. ${expInr(n)}`;
+}
+
+function normalizeExpenseCategories(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .map((r) => ({
+      name: String(r?.name ?? r?.category ?? r?.category_name ?? '').trim() || 'Uncategorized',
+      value: expNum(r?.value ?? r?.amount ?? r?.totalAmount ?? r?.total_amount ?? 0),
+    }))
+    .filter((r) => r.value > 0)
+    .sort((a, b) => b.value - a.value);
+}
+
+function expenseRowDate(row) {
+  const raw = row?.date ?? row?.day ?? '';
+  if (raw instanceof Date && Number.isFinite(raw.getTime())) {
+    const m = String(raw.getMonth() + 1).padStart(2, '0');
+    const d = String(raw.getDate()).padStart(2, '0');
+    return `${raw.getFullYear()}-${m}-${d}`;
+  }
+  return String(raw ?? '').trim();
+}
+
+function normalizeWeeklyExpenseRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) => {
+    const date = expenseRowDate(row);
+    const isFullDate = /^\d{4}-\d{2}-\d{2}/.test(date);
+    return {
+      date: date || '-',
+      xLabel: isFullDate ? date.slice(8, 10) : date || '-',
+      value: Math.max(0, expNum(row?.count ?? row?.value ?? row?.amount ?? row?.totalAmount ?? row?.total_amount ?? 0)),
+    };
+  });
+}
+
+function pickExpenseArray(data, keys) {
+  if (!data || typeof data !== 'object') return [];
+  for (const key of keys) {
+    if (Array.isArray(data[key])) return data[key];
+  }
+  return [];
+}
+
+const EXPENSE_TODAY_KEYS = ['today', 'todayData', 'todayExpense', 'todaysExpense', 'todayCategories', 'barGraphData'];
+const EXPENSE_MONTHLY_KEYS = ['monthly', 'monthlyData', 'monthlyExpense', 'currentMonth', 'monthData', 'pieChartData'];
+const EXPENSE_WEEKLY_KEYS = ['weekly', 'weeklyData', 'weekData', 'weeklyExpense', 'week', 'last7Days', 'lineChartData'];
+const EXPENSE_WEEKLY_CATEGORY_KEYS = [
+  'weeklyCategories', 'weeklyCategoryData', 'weeklyByCategory', 'weekByCategory',
+  'categories', 'byCategory', 'weeklyCategory',
+];
+
+// Donut slices + legend rows, mirroring Dashboard.jsx renderPrintDonut:
+// with groupSmall, only the top categories (first 5, each >= 4%) keep their
+// own slice and everything else rolls into a single "Other" slice, while
+// the legend still lists every category separately (rolled-up ones get an
+// "(Other)" suffix). Without groupSmall every category is its own slice.
+function buildExpenseDonut(list, { groupSmall = false } = {}) {
+  const total = list.reduce((sum, r) => sum + r.value, 0);
+  if (!list.length || !(total > 0)) {
+    return { total: 0, slices: [], legend: [], groupedIndices: new Set() };
+  }
+  const groupedIndices = new Set();
+  let slices;
+  if (groupSmall && list.length > 5) {
+    const top = [];
+    let otherSum = 0;
+    list.forEach((item, idx) => {
+      if (idx < 5 && item.value / total >= 0.04) {
+        top.push({ name: item.name, value: item.value, color: EXPENSE_DONUT_COLORS[idx % EXPENSE_DONUT_COLORS.length], isOther: false });
+      } else {
+        otherSum += item.value;
+        groupedIndices.add(idx);
+      }
+    });
+    slices = otherSum > 0
+      ? [...top, { name: 'Other', value: otherSum, color: EXPENSE_OTHER_COLOR, isOther: true }]
+      : top;
+  } else {
+    slices = list.map((item, idx) => ({
+      name: item.name,
+      value: item.value,
+      color: EXPENSE_DONUT_COLORS[idx % EXPENSE_DONUT_COLORS.length],
+      isOther: false,
+    }));
+  }
+  const legend = list.map((item, idx) => {
+    const grouped = groupedIndices.has(idx);
+    return {
+      name: item.name,
+      value: item.value,
+      pct: (item.value / total) * 100,
+      color: grouped ? EXPENSE_OTHER_COLOR : EXPENSE_DONUT_COLORS[idx % EXPENSE_DONUT_COLORS.length],
+      grouped,
+    };
+  });
+  return { total, slices, legend, groupedIndices };
+}
+
+// Shrink-to-fit (then ellipsise) so a long label can never spill its cell.
+// Fits against maxWidth-2: a string measured at exactly the box width can
+// still wrap its last word in PDFKit, which would overlap the next row.
+function fitExpenseText(doc, str, maxWidth, baseSize, bold = false) {
+  const s = String(str == null ? '' : str);
+  const fontName = bold ? 'Helvetica-Bold' : 'Helvetica';
+  const limit = Math.max(10, expFinite(maxWidth, 10) - 2);
+  let size = Math.max(6.5, expFinite(baseSize, 9));
+  let out = s;
+  doc.font(fontName).fontSize(size);
+  while (size > 6.5 && doc.widthOfString(out) > limit) {
+    size -= 0.5;
+    doc.fontSize(size);
+  }
+  if (doc.widthOfString(out) > limit) {
+    while (out.length > 1 && doc.widthOfString(`${out}...`) > limit) out = out.slice(0, -1);
+    out += '...';
+  }
+  return { text: out, size, fontName };
+}
+
+function drawExpenseHeader(doc, title) {
+  const PAGE_W = 841.89;
+  const MARGIN = 40;
+  const cw = PAGE_W - 2 * MARGIN;
+  const muted = '#64748b';
+  doc.font('Helvetica-Bold').fontSize(20).fillColor(RMK_DARK)
+    .text('R.M.K. GROUP OF INSTITUTIONS', MARGIN, 36, { width: cw, align: 'center', lineBreak: false });
+  doc.font('Helvetica-Bold').fontSize(13).fillColor(RMK_DARK)
+    .text('FOOD MANAGEMENT SYSTEM', MARGIN, 64, { width: cw, align: 'center', lineBreak: false });
+  doc.font('Helvetica-Bold').fontSize(16).fillColor(RMK_DARK)
+    .text(title, MARGIN, 86, { width: cw, align: 'center', lineBreak: false });
+  doc.font('Helvetica').fontSize(9).fillColor(muted)
+    .text(`Generated: ${new Date().toLocaleDateString()}`, MARGIN, 108, { width: cw, align: 'center', lineBreak: false });
+  doc.fillColor('#000000');
+}
+
+function drawExpenseFooter(doc) {
+  doc.font('Helvetica-Oblique').fontSize(8).fillColor('#64748b')
+    .text('RMKStockMate Food Management System', 40, 540, { width: 761.89, align: 'center', lineBreak: false });
+  doc.fillColor('#000000');
+}
+
+function drawExpenseCard(doc, x, y, w, h, title) {
+  const cx = expFinite(x);
+  const cy = expFinite(y);
+  const cw = expFinite(w);
+  const ch = expFinite(h);
+  if (!(cw > 0 && ch > 0)) return;
+  const radius = Math.max(0, Math.min(10, cw / 2, ch / 2));
+  doc.roundedRect(cx, cy, cw, ch, radius).fillAndStroke('#ffffff', '#cbd5e1');
+  const label = fitExpenseText(doc, title, cw - 16, 13, true);
+  doc.font(label.fontName).fontSize(label.size).fillColor('#0f4c6c')
+    .text(label.text, cx + 8, cy + 10, { width: cw - 16, align: 'center', lineBreak: false });
+  doc.fillColor('#000000');
+}
+
+function drawEmptyExpense(doc, cx, cy, message) {
+  const ccx = expFinite(cx);
+  const ccy = expFinite(cy);
+  if (!Number.isFinite(ccx) || !Number.isFinite(ccy)) return;
+  doc.font('Helvetica-Bold').fontSize(20).fillColor(RMK_DARK)
+    .text('Rs. 0.00', ccx - 100, ccy - 14, { width: 200, align: 'center', lineBreak: false });
+  doc.font('Helvetica').fontSize(9).fillColor('#64748b')
+    .text(message, ccx - 110, ccy + 12, { width: 220, align: 'center', lineBreak: false });
+  doc.fillColor('#000000');
+}
+
+// Vector donut: each slice is an arc path (outer arc, then the inner arc
+// back) filled with its category colour, with a white % label on the ring
+// for slices of at least 4% and the total in the middle.
+function drawExpenseDonut(doc, cxRaw, cyRaw, outerRRaw, innerRRaw, slices, totalRaw) {
+  const cx = expFinite(cxRaw);
+  const cy = expFinite(cyRaw);
+  const outerR = expFinite(outerRRaw);
+  const innerR = expFinite(innerRRaw);
+  const total = expNum(totalRaw);
+  if (!(outerR > 0) || !(innerR >= 0) || innerR >= outerR || !(total > 0) || !Array.isArray(slices) || !slices.length) {
+    return;
+  }
+  const point = (r, deg) => {
+    const rad = (deg * Math.PI) / 180;
+    const px = cx + r * Math.cos(rad);
+    const py = cy + r * Math.sin(rad);
+    return Number.isFinite(px) && Number.isFinite(py) ? { x: px, y: py } : null;
+  };
+
+  if (slices.length === 1) {
+    doc.fillColor(slices[0].color).circle(cx, cy, outerR).fill();
+    if (innerR > 0) doc.fillColor('#ffffff').circle(cx, cy, innerR).fill();
+  } else {
+    let cumulative = -90; // start at the top, sweep clockwise like Recharts
+    for (const slice of slices) {
+      const span = (expNum(slice.value) / total) * 360;
+      const pad = span > 2 ? 1 : 0; // half of Recharts' 2deg padding per side
+      const start = cumulative + pad;
+      const end = cumulative + span - pad;
+      cumulative += span;
+      if (!(end > start) || !Number.isFinite(start) || !Number.isFinite(end)) continue;
+      const steps = Math.max(2, Math.ceil((end - start) / 3));
+      const outerPts = [];
+      const innerPts = [];
+      let ok = true;
+      for (let i = 0; i <= steps; i++) {
+        const a = start + ((end - start) * i) / steps;
+        const op = point(outerR, a);
+        const ip = point(innerR, a);
+        if (!op || !ip) { ok = false; break; }
+        outerPts.push(op);
+        innerPts.push(ip);
+      }
+      if (!ok || innerR <= 0) continue;
+      doc.fillColor(slice.color || '#374151').moveTo(outerPts[0].x, outerPts[0].y);
+      outerPts.slice(1).forEach((p) => doc.lineTo(p.x, p.y));
+      for (let i = innerPts.length - 1; i >= 0; i--) doc.lineTo(innerPts[i].x, innerPts[i].y);
+      doc.closePath().fill();
+    }
+    if (innerR > 0) {
+      // Re-cover any hairline gaps at the centre with the card background.
+      doc.fillColor('#ffffff').circle(cx, cy, innerR).fill();
+    }
+  }
+
+  // White percentage labels inside the ring (>= 4% only, like the print donut).
+  let cumulative = -90;
+  for (const slice of slices) {
+    const span = (expNum(slice.value) / total) * 360;
+    const midAngle = cumulative + span / 2;
+    cumulative += span;
+    const pct = expNum(slice.value) / total;
+    if (!(pct >= 0.04) || slices.length === 1) continue;
+    const midR = (outerR + innerR) / 2;
+    const p = point(midR, midAngle);
+    if (!p) continue;
+    const label = `${Math.round(pct * 100)}%`;
+    doc.font('Helvetica-Bold').fontSize(8);
+    const w = doc.widthOfString(label);
+    if (!Number.isFinite(w) || !(w > 0)) continue;
+    doc.fillColor('#ffffff').text(label, p.x - w / 2, p.y - 4, { width: w, align: 'center', lineBreak: false });
+  }
+
+  // Centre readout: TOTAL + amount, shrunk to fit inside the hole.
+  const centreW = Math.max(40, innerR * 2 + 24);
+  const totalFit = fitExpenseText(doc, expMoney(total), centreW, 12, true);
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#64748b')
+    .text('TOTAL', cx - centreW / 2, cy - 13, { width: centreW, align: 'center', lineBreak: false });
+  doc.font(totalFit.fontName).fontSize(totalFit.size).fillColor(RMK_DARK)
+    .text(totalFit.text, cx - centreW / 2, cy - 2, { width: centreW, align: 'center', lineBreak: false });
+  doc.fillColor('#000000');
+}
+
+function expenseLegendMetrics(count, maxH) {
+  let fontSize = count <= 8 ? 9 : count <= 12 ? 8.5 : 7.5;
+  let rowH = fontSize + 4.5;
+  if (rowH * count > maxH) {
+    rowH = maxH / count;
+    fontSize = Math.max(6.5, Math.min(fontSize, rowH - 2.5));
+  }
+  return { fontSize, rowH, height: rowH * count };
+}
+
+function drawExpenseLegend(doc, xRaw, yRaw, wRaw, maxHRaw, legend) {
+  const x = expFinite(xRaw);
+  const startY = expFinite(yRaw);
+  const w = expFinite(wRaw);
+  const maxH = expFinite(maxHRaw);
+  if (!(w > 0) || !(maxH > 0) || !Array.isArray(legend) || !legend.length) return;
+  const { fontSize, rowH } = expenseLegendMetrics(legend.length, maxH);
+  let y = startY;
+  for (const row of legend) {
+    if (y + rowH > startY + maxH) break; // never draw outside the card
+    const valueLabel = `${expMoney(row.value)} (${expNum(row.pct).toFixed(1)}%)`;
+    doc.font('Helvetica-Bold').fontSize(fontSize);
+    const valueW = doc.widthOfString(valueLabel);
+    if (Number.isFinite(valueW) && valueW > 0) {
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        doc.fillColor(row.color || '#374151').rect(x, y + Math.max(0, (rowH - 8) / 2), 8, 8).fill();
+      }
+      const nameMaxW = Math.max(20, w - valueW - 18);
+      const nameLabel = `${row.name}${row.grouped ? ' (Other)' : ''}`;
+      const nameFit = fitExpenseText(doc, nameLabel, nameMaxW, fontSize, false);
+      doc.font(nameFit.fontName).fontSize(nameFit.size).fillColor(row.grouped ? '#475569' : '#0f172a')
+        .text(nameFit.text, x + 13, y + Math.max(0, (rowH - nameFit.size) / 2), { width: nameMaxW, align: 'left', lineBreak: false });
+      doc.font('Helvetica-Bold').fontSize(fontSize).fillColor(row.grouped ? '#475569' : '#0f172a')
+        .text(valueLabel, x + w - valueW - 2, y + Math.max(0, (rowH - fontSize) / 2), { width: valueW + 2, align: 'right', lineBreak: false });
+    }
+    y += rowH;
+  }
+  doc.fillColor('#000000');
+}
+
+// Donut with its legend directly below it, the pair vertically centred in
+// the space under the card title (long legends fill the card; short ones
+// stay balanced instead of leaving a half-empty card).
+function drawExpenseDonutCard(doc, cardX, cardY, cardW, cardH, donut, outerR, innerR) {
+  const contentTop = expFinite(cardY) + 34;
+  const contentH = Math.max(0, expFinite(cardH) - 34 - 8);
+  const legendMaxH = Math.max(0, contentH - outerR * 2 - 14);
+  const { height: legendH } = expenseLegendMetrics(donut.legend.length, legendMaxH);
+  const blockH = outerR * 2 + 14 + legendH;
+  const donutCy = contentTop + Math.max(0, (contentH - blockH) / 2) + outerR;
+  drawExpenseDonut(doc, expFinite(cardX) + expFinite(cardW) / 2, donutCy, outerR, innerR, donut.slices, donut.total);
+  drawExpenseLegend(
+    doc,
+    expFinite(cardX) + 14,
+    donutCy + outerR + 14,
+    expFinite(cardW) - 28,
+    legendMaxH,
+    donut.legend
+  );
+}
+
+function expenseNiceMax(v) {
+  const max = expNum(v);
+  if (!(max > 0)) return 1;
+  const exp = Math.floor(Math.log10(max));
+  const base = Math.pow(10, exp);
+  const f = max / base;
+  const nf = f <= 1 ? 1 : f <= 1.5 ? 1.5 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 3 ? 3 : f <= 4 ? 4 : f <= 5 ? 5 : f <= 7.5 ? 7.5 : 10;
+  return nf * base;
+}
+
+// Vector line chart: dashed gridlines with short INR Y labels, the series
+// polyline with dots, and day labels on the X axis. All-zero data draws a
+// flat baseline (never a divide-by-zero).
+function drawExpenseLineChart(doc, xRaw, yRaw, wRaw, hRaw, rows) {
+  const x = expFinite(xRaw);
+  const y = expFinite(yRaw);
+  const w = expFinite(wRaw);
+  const h = expFinite(hRaw);
+  if (!(w > 40) || !(h > 30)) return;
+  const data = Array.isArray(rows) ? rows : [];
+  const plotX = x + 40;
+  const plotY = y + 6;
+  const plotW = w - 48;
+  const plotH = h - 24;
+  const plotRight = plotX + plotW;
+  const plotBottom = plotY + plotH;
+  if (!(plotW > 0) || !(plotH > 0)) return;
+
+  const maxValue = data.reduce((m, r) => Math.max(m, expNum(r.value)), 0);
+  const niceMax = expenseNiceMax(maxValue);
+
+  for (let i = 0; i <= 3; i++) {
+    const tickValue = (niceMax * i) / 3;
+    const ty = plotBottom - (i / 3) * plotH;
+    if (!Number.isFinite(ty)) continue;
+    doc.strokeColor('#e2e8f0').lineWidth(0.7).moveTo(plotX, ty).lineTo(plotRight, ty).stroke();
+    doc.font('Helvetica').fontSize(6.5).fillColor('#64748b')
+      .text(maxValue > 0 ? expShort(tickValue) : 'Rs. 0', x + 2, ty - 3.5, { width: 36, align: 'right', lineBreak: false });
+  }
+  doc.strokeColor('#cbd5e1').lineWidth(1).moveTo(plotX, plotBottom).lineTo(plotRight, plotBottom).stroke();
+
+  if (!data.length) {
+    doc.font('Helvetica').fontSize(8.5).fillColor('#64748b')
+      .text('No data available', plotX, plotY + plotH / 2, { width: plotW, align: 'center', lineBreak: false });
+    doc.fillColor('#000000');
+    return;
+  }
+
+  const points = data.map((row, i) => {
+    const px = data.length === 1 ? plotX + plotW / 2 : plotX + (i * plotW) / (data.length - 1);
+    const py = plotBottom - (Math.min(expNum(row.value), niceMax) / niceMax) * plotH;
+    return Number.isFinite(px) && Number.isFinite(py) ? { x: expFinite(px), y: expFinite(py), label: row.xLabel || row.date || '-' } : null;
+  }).filter(Boolean);
+  if (!points.length) return;
+
+  if (points.length > 1) {
+    doc.strokeColor(RMK_DARK).lineWidth(2).moveTo(points[0].x, points[0].y);
+    points.slice(1).forEach((p) => doc.lineTo(p.x, p.y));
+    doc.stroke();
+  }
+  points.forEach((p) => {
+    doc.fillColor(RMK_DARK).circle(p.x, p.y, 3).fill();
+    doc.font('Helvetica').fontSize(7).fillColor('#64748b')
+      .text(String(p.label), p.x - 11, plotBottom + 5, { width: 22, align: 'center', lineBreak: false });
+  });
+  doc.fillColor('#000000');
+}
+
+// Date | Amount (INR) table with a navy header and a bold total row.
+function drawExpenseTable(doc, xRaw, yRaw, wRaw, rows, totalRaw, rowHRaw = 15) {
+  const x = expFinite(xRaw);
+  const w = expFinite(wRaw);
+  const rowH = Math.max(10, expFinite(rowHRaw, 15));
+  if (!(w > 40)) return;
+  let y = expFinite(yRaw);
+  const dateW = w * 0.45;
+  const amountW = w - dateW;
+  const headerH = rowH + 3;
+  const cell = (cx, cw, bg, text, opts = {}) => {
+    if (!(cw > 0) || !Number.isFinite(cx) || !Number.isFinite(y)) return;
+    doc.rect(cx, y, cw, opts.h || rowH).fillAndStroke(bg, '#cbd5e1');
+    const msg = fitExpenseText(doc, text, cw - 14, opts.size || 8.5, opts.bold);
+    doc.font(msg.fontName).fontSize(msg.size).fillColor(opts.color || '#1e293b')
+      .text(msg.text, cx + 7, y + Math.max(0, ((opts.h || rowH) - msg.size) / 2) + 0.5, {
+        width: cw - 14,
+        align: opts.align || 'left',
+        lineBreak: false,
+      });
+  };
+
+  cell(x, dateW, '#0f4c6c', 'Date', { h: headerH, bold: true, color: '#ffffff', size: 8.5 });
+  cell(x + dateW, amountW, '#0f4c6c', 'Amount (INR)', { h: headerH, bold: true, color: '#ffffff', size: 8.5, align: 'right' });
+  y += headerH;
+
+  (Array.isArray(rows) ? rows : []).forEach((row, i) => {
+    const bg = i % 2 === 0 ? '#ffffff' : '#f8fafc';
+    cell(x, dateW, bg, row.date || '-');
+    cell(x + dateW, amountW, bg, expMoney(row.value), { align: 'right' });
+    y += rowH;
+  });
+
+  cell(x, dateW, '#f1f5f9', '7-Day Total', { bold: true });
+  cell(x + dateW, amountW, '#f1f5f9', expMoney(totalRaw), { bold: true, align: 'right' });
+  doc.fillColor('#000000');
+}
+
+async function generateAllExpensesPDF(data = {}, options = {}) {
+  void options;
+  const source = data && typeof data === 'object' ? data : {};
+  const todayList = normalizeExpenseCategories(pickExpenseArray(source, EXPENSE_TODAY_KEYS));
+  const monthlyList = normalizeExpenseCategories(pickExpenseArray(source, EXPENSE_MONTHLY_KEYS));
+  const weeklyRows = normalizeWeeklyExpenseRows(pickExpenseArray(source, EXPENSE_WEEKLY_KEYS));
+  const weeklyTotal = weeklyRows.reduce((sum, r) => sum + r.value, 0);
+
+  const doc = createDoc(true); // A4 landscape
+  const MARGIN = 40;
+  const usableW = 841.89 - 2 * MARGIN;
+  drawExpenseHeader(doc, 'ALL EXPENSES REPORT');
+
+  const cardsY = 118;
+  const cardsH = 414;
+  const gap = 12;
+  const cardW = (usableW - gap * 2) / 3;
+  const cardXs = [MARGIN, MARGIN + cardW + gap, MARGIN + 2 * (cardW + gap)];
+
+  // Card 1: Today's Expense — donut + legend, or the Rs. 0.00 empty state.
+  drawExpenseCard(doc, cardXs[0], cardsY, cardW, cardsH, "Today's Expense");
+  const todayDonut = buildExpenseDonut(todayList, { groupSmall: false });
+  if (todayDonut.total > 0) {
+    drawExpenseDonutCard(doc, cardXs[0], cardsY, cardW, cardsH, todayDonut, 70, 44);
+  } else {
+    drawEmptyExpense(doc, cardXs[0] + cardW / 2, cardsY + cardsH / 2, 'No expenses recorded today');
+  }
+
+  // Card 2: Monthly Expense — grouped top categories + Other slice, while
+  // the legend below still lists every category with "(Other)" roll-ups.
+  drawExpenseCard(doc, cardXs[1], cardsY, cardW, cardsH, 'Monthly Expense');
+  const monthlyDonut = buildExpenseDonut(monthlyList, { groupSmall: true });
+  if (monthlyDonut.total > 0) {
+    drawExpenseDonutCard(doc, cardXs[1], cardsY, cardW, cardsH, monthlyDonut, 70, 44);
+  } else {
+    drawEmptyExpense(doc, cardXs[1] + cardW / 2, cardsY + cardsH / 2, 'No expenses recorded this month');
+  }
+
+  // Card 3: Week's Expense — line chart over the exact 7-day rows + table.
+  drawExpenseCard(doc, cardXs[2], cardsY, cardW, cardsH, "Week's Expense");
+  drawExpenseLineChart(doc, cardXs[2] + 10, cardsY + 36, cardW - 20, 132, weeklyRows);
+  drawExpenseTable(doc, cardXs[2] + 14, cardsY + 188, cardW - 28, weeklyRows, weeklyTotal, 17);
+
+  drawExpenseFooter(doc);
+  return await docToBuffer(doc);
+}
+
+async function generateWeeklyExpensePDF(data = {}, options = {}) {
+  void options;
+  const source = data && typeof data === 'object' ? data : {};
+  const weeklyRows = normalizeWeeklyExpenseRows(pickExpenseArray(source, EXPENSE_WEEKLY_KEYS));
+  const weeklyCategories = normalizeExpenseCategories(pickExpenseArray(source, EXPENSE_WEEKLY_CATEGORY_KEYS));
+  const weeklyTotal = weeklyRows.reduce((sum, r) => sum + r.value, 0);
+
+  const doc = createDoc(true); // A4 landscape
+  const MARGIN = 40;
+  const usableW = 841.89 - 2 * MARGIN;
+  drawExpenseHeader(doc, 'WEEKLY EXPENSE REPORT');
+
+  const cardsY = 118;
+  const cardsH = 272;
+  const gap = 12;
+  const cardW = (usableW - gap * 2) / 3;
+  const cardXs = [MARGIN, MARGIN + cardW + gap, MARGIN + 2 * (cardW + gap)];
+
+  // Card 1: Weekly Total — title at the top, amount + range centred.
+  drawExpenseCard(doc, cardXs[0], cardsY, cardW, cardsH, 'Weekly Total');
+  const rangeLabel = weeklyRows.length
+    ? `${weeklyRows[0].date} to ${weeklyRows[weeklyRows.length - 1].date}`
+    : 'Last 7 Days';
+  const amountFit = fitExpenseText(doc, weeklyTotal === 0 ? 'Rs. 0.00' : expMoney(weeklyTotal), cardW - 24, 22, true);
+  const centreY = cardsY + cardsH / 2;
+  doc.font(amountFit.fontName).fontSize(amountFit.size).fillColor(RMK_DARK)
+    .text(amountFit.text, cardXs[0] + 12, centreY - amountFit.size, { width: cardW - 24, align: 'center', lineBreak: false });
+  const rangeFit = fitExpenseText(doc, rangeLabel, cardW - 24, 9, false);
+  doc.font(rangeFit.fontName).fontSize(rangeFit.size).fillColor('#64748b')
+    .text(rangeFit.text, cardXs[0] + 12, centreY + 10, { width: cardW - 24, align: 'center', lineBreak: false });
+  doc.fillColor('#000000');
+
+  // Card 2: Weekly Expense by Category — every category its own slice (no
+  // "Other" grouping), white % labels, centre total, full legend below.
+  drawExpenseCard(doc, cardXs[1], cardsY, cardW, cardsH, 'Weekly Expense by Category');
+  const weeklyDonut = buildExpenseDonut(weeklyCategories, { groupSmall: false });
+  if (weeklyDonut.total > 0) {
+    drawExpenseDonutCard(doc, cardXs[1], cardsY, cardW, cardsH, weeklyDonut, 56, 35);
+  } else {
+    drawEmptyExpense(doc, cardXs[1] + cardW / 2, cardsY + cardsH / 2, 'No expenses recorded in the last 7 days');
+  }
+
+  // Card 3: Week's Expense — line chart for the last 7 days.
+  drawExpenseCard(doc, cardXs[2], cardsY, cardW, cardsH, "Week's Expense");
+  drawExpenseLineChart(doc, cardXs[2] + 10, cardsY + 40, cardW - 20, 200, weeklyRows);
+
+  // Full-width bottom table: Date | Amount (INR) + the 7-Day Total row.
+  drawExpenseTable(doc, MARGIN, cardsY + cardsH + 12, usableW, weeklyRows, weeklyTotal, 13);
+
+  drawExpenseFooter(doc);
+  return await docToBuffer(doc);
+}
+
 module.exports = {
+  generateAllExpensesPDF,
+  generateWeeklyExpensePDF,
   generateCategoryComparisonPDF,
   generateMonthlyMatrixComparisonPDF,
   generateMonthlyLedgerPDF,
