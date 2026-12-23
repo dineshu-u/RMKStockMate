@@ -17,6 +17,7 @@ import {
   normalizeDietType,
   filterEventItemsByDietType,
   normalizeMealTypes,
+  buildEventPayload,
 } from '../utils/eventForm';
 
 vi.mock('axios');
@@ -134,6 +135,31 @@ describe('Event Menu section order (Sweets -> Non-Veg | Veg -> Common Items -> D
     expect(sections[0].items[0].type).toBe('Common');
   });
 
+  it('payload derives type + diet_type from the section automatically', () => {
+    const payload = buildEventPayload({
+      eventName: 'Annual Day',
+      institution: ['RMK'],
+      eventDate: '2026-12-20',
+      noOfPeople: '500',
+      mealSections: [
+        {
+          mealType: 'Lunch',
+          meal_time: '',
+          items: [
+            { itemId: 23, name: 'Gulab Jamun', quantity: '5', type: 'Sweets' },
+            { itemId: 21, name: 'Tomato', quantity: '3', type: 'Veg' },
+            { itemId: 25, name: 'Rice', quantity: '9', type: '' },
+          ],
+        },
+      ],
+    });
+    expect(payload.meal_details[0].items).toEqual([
+      { itemId: 23, name: 'Gulab Jamun', quantity: '5', type: 'Sweets', diet_type: 'sweet' },
+      { itemId: 21, name: 'Tomato', quantity: '3', type: 'Veg', diet_type: 'veg' },
+      { itemId: 25, name: 'Rice', quantity: '9', type: 'Common', diet_type: 'common' },
+    ]);
+  });
+
   it('catalogue diet_type is normalized and filtered strictly per section', () => {
     const items = normalizeEventItems({
       items: [
@@ -214,22 +240,35 @@ describe('Event Menu section order (Sweets -> Non-Veg | Veg -> Common Items -> D
     // untouched first row starts visible inside Common Items.
     expect(screen.queryByRole('heading', { name: 'New Items' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add Item' })).toBeNull();
-    const itemTypeSelects = () =>
-      Array.from(document.querySelectorAll('select')).filter((s) =>
-        Array.from(s.options).some((o) => o.value === 'Desserts')
-      );
-    expect(itemTypeSelects().some((s) => s.value === 'Common')).toBe(true);
 
-    // Per-section add creates a row already typed for that section.
+    // No per-row Item Type dropdown anywhere: the section determines
+    // the type automatically.
+    expect(screen.queryAllByLabelText('Type *')).toHaveLength(0);
+    expect(
+      Array.from(document.querySelectorAll('select')).some((s) =>
+        Array.from(s.options).some((o) => o.value === 'Sweets')
+      )
+    ).toBe(false);
+    const sectionCard = (label) =>
+      screen.getByRole('heading', { name: label }).parentElement;
+    expect(
+      within(sectionCard('Common Items')).getAllByPlaceholderText('Search event item')
+    ).toHaveLength(1);
+
+    // Per-section add creates a row inside that section (typed by it).
     await user.click(screen.getByRole('button', { name: 'Add Desserts Item' }));
     await waitFor(() =>
-      expect(itemTypeSelects().some((s) => s.value === 'Desserts')).toBe(true)
+      expect(
+        within(sectionCard('Desserts')).getAllByPlaceholderText('Search event item')
+      ).toHaveLength(1)
     );
 
     // Per-section add for Common works too.
     await user.click(screen.getByRole('button', { name: 'Add Common Item' }));
     await waitFor(() =>
-      expect(itemTypeSelects().filter((s) => s.value === 'Common')).toHaveLength(2)
+      expect(
+        within(sectionCard('Common Items')).getAllByPlaceholderText('Search event item')
+      ).toHaveLength(2)
     );
   });
 

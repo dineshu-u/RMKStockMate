@@ -361,12 +361,12 @@ describe('validateEventForm', () => {
     });
   });
 
-  it('requires a type for every item', () => {
+  it('does not require a manually chosen type (the section determines it)', () => {
     const state = makeState();
     state.mealSections[0].items[0].type = '';
     const result = validateEventForm(state, validIds());
-    expect(result.valid).toBe(false);
-    expect(result.errors.meals['meal-1'].items['row-1'].type).toBe('Select a type.');
+    // No type error: the payload derives type/diet_type from the section.
+    expect(result.errors.meals['meal-1']?.items['row-1']?.type).toBeFalsy();
   });
 
   it('requires the header fields', () => {

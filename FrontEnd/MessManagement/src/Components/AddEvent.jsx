@@ -123,22 +123,6 @@ const Input = styled.input`
   }
 `;
 
-const Select = styled.select`
-  padding: 10px;
-  border: 1px solid ${(p) => (p['aria-invalid'] ? '#d9534f' : '#ccc')};
-  border-radius: 4px;
-  font-size: 1rem;
-  background: white;
-  width: 100%;
-  box-sizing: border-box;
-
-  &:focus {
-    border-color: #007bff;
-    outline: none;
-    box-shadow: 0 0 5px rgba(0, 123, 255, 0.5);
-  }
-`;
-
 const ErrorText = styled.p`
   margin: 0;
   color: #b00020;
@@ -206,7 +190,7 @@ const ItemCount = styled.span`
 const ItemGrid = styled.div`
   display: grid;
   grid-template-columns:
-    minmax(0, 3fr) minmax(140px, 1.2fr)
+    minmax(0, 1fr)
     130px;
   gap: 12px;
   align-items: center;
@@ -1127,15 +1111,17 @@ const AddEvent = () => {
             const filledItems = mealSection.items.filter((item) => item.itemId).length;
 
             // One editable item row (unchanged fields/handlers), grouped
-            // below under its Event Menu section.
-            const renderItemRow = (item) => {
+            // below under its Event Menu section. The section determines
+            // the item type automatically — there is no per-row type
+            // dropdown any more.
+            const renderItemRow = (item, sectionDef) => {
               const itemErrors = mealErrors?.items?.[item.uid];
               const base = `${mealSection.uid}-${item.uid}`;
               // Strict section filter by catalogue diet_type, plus the
               // row's current selection when it comes from an older saved
-              // event (stored type drives the section; the selection must
-              // never disappear from its dropdown).
-              const rowDietType = dietTypeForItemType(item.type);
+              // event (the selection must never disappear from its
+              // dropdown).
+              const rowDietType = dietTypeForItemType(sectionDef.type);
               const sectionOptions = optionsByDietType[rowDietType] || [];
               const selectedOption = item.itemId
                 ? itemOptions.find((o) => o.value === String(item.itemId))
@@ -1167,34 +1153,6 @@ const AddEvent = () => {
                       describedBy={itemErrors?.name ? `item-name-error-${base}` : undefined}
                     />
                     <ItemError id={`item-name-error-${base}`} message={itemErrors?.name} />
-                  </Cell>
-
-                  <Cell>
-                    <CellLabel htmlFor={`item-type-${base}`}>Type *</CellLabel>
-                    <Select
-                      id={`item-type-${base}`}
-                      value={item.type}
-                      onChange={(e) =>
-                        setMealSections((prev) =>
-                          updateItem(prev, mealSection.uid, item.uid, {
-                            type: e.target.value,
-                          })
-                        )
-                      }
-                      aria-invalid={itemErrors?.type ? true : undefined}
-                      aria-describedby={
-                        itemErrors?.type ? `item-type-error-${base}` : undefined
-                      }
-                      required
-                    >
-                      <option value="">Select Type</option>
-                      {ITEM_TYPES.map((type) => (
-                        <option key={type} value={type}>
-                          {type}
-                        </option>
-                      ))}
-                    </Select>
-                    <ItemError id={`item-type-error-${base}`} message={itemErrors?.type} />
                   </Cell>
 
                   <Cell>
@@ -1238,7 +1196,7 @@ const AddEvent = () => {
                 >
                   <MenuSectionTitle $color={def.color}>{def.label}</MenuSectionTitle>
                   {list.length > 0 ? (
-                    list.map(renderItemRow)
+                    list.map((item) => renderItemRow(item, def))
                   ) : (
                     <MenuSectionHint>No {def.label} items yet.</MenuSectionHint>
                   )}
@@ -1407,7 +1365,6 @@ const AddEvent = () => {
                 {mealSection.items.length > 0 && (
                   <ItemGridHead aria-hidden="true">
                     <span>Item</span>
-                    <span>Type</span>
                     <span />
                   </ItemGridHead>
                 )}

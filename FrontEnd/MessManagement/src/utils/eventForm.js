@@ -431,9 +431,9 @@ export const validateEventForm = (
       } else if (allowedItemIds && !allowedItemIds.has(itemId)) {
         itemErrors.name = 'Select an item from the event item list.';
       }
-      if (!ITEM_TYPES.includes(item.type)) {
-        itemErrors.type = 'Select a type.';
-      }
+      // No per-row type check: the section an item sits in determines
+      // its type automatically (see buildEventPayload), so a missing or
+      // legacy type is filled from the section grouping, never an error.
       if (itemErrors.name || itemErrors.type) {
         mealErrors.items[item.uid] = itemErrors;
         pick(section.uid);
@@ -481,14 +481,22 @@ export const buildEventPayload = ({ eventName, institution, eventDate, noOfPeopl
     meal_details: (mealSections ?? []).map((section) => ({
       mealType: section.mealType,
       meal_time: String(section.meal_time || '').trim(),
-      items: (section.items ?? []).map((item) => ({
-        // Links the meal item to its event_items record; the display name is
-        // sent alongside it so the stored record stays readable on its own.
-        itemId: Number(item.itemId),
-        name: String(item.name ?? '').trim(),
-        quantity: String(item.quantity ?? '').trim(),
-        type: item.type,
-      })),
+      items: (section.items ?? []).map((item) => {
+        // The section an item was added under determines its type: rows
+        // are created with that type preset, and any legacy/untyped row
+        // (grouped under Common Items) is sent as Common. diet_type is
+        // attached alongside for downstream consumers.
+        const effectiveType = ITEM_TYPES.includes(item.type) ? item.type : 'Common';
+        return {
+          // Links the meal item to its event_items record; the display name is
+          // sent alongside it so the stored record stays readable on its own.
+          itemId: Number(item.itemId),
+          name: String(item.name ?? '').trim(),
+          quantity: String(item.quantity ?? '').trim(),
+          type: effectiveType,
+          diet_type: DIET_TYPE_BY_ITEM_TYPE[effectiveType],
+        };
+      }),
     })),
   };
 };
