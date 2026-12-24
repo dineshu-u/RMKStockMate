@@ -27,6 +27,7 @@ import {
   addMeal,
   updateMeal,
   removeMeal,
+  createItemRow,
   addItem,
   updateItem,
   removeItem,
@@ -636,6 +637,21 @@ const AddEvent = () => {
       : [...mealTypeSelectOptions, { value: current, label: current }];
   };
 
+  // Rapid item entry: after Enter on a filled item row adds a new empty
+  // row in the same section, this holds the new row's item-input id until
+  // the re-render lands, when the effect below focuses it so typing can
+  // continue without the mouse.
+  const [pendingItemFocusId, setPendingItemFocusId] = useState(null);
+
+  useEffect(() => {
+    if (!pendingItemFocusId) return;
+    const element = document.getElementById(pendingItemFocusId);
+    if (element) {
+      element.focus();
+      setPendingItemFocusId(null);
+    }
+  }, [pendingItemFocusId, mealSections]);
+
   const mealsRef = useRef(null);
   // Synchronous guard: `submitting` state alone cannot stop a second submit that
   // happens before React re-renders the disabled button.
@@ -1131,8 +1147,56 @@ const AddEvent = () => {
                 selectedOption && !sectionOptions.some((o) => o.value === selectedOption.value)
                   ? [...sectionOptions, selectedOption]
                   : sectionOptions;
+              // Rapid entry: Enter with the dropdown closed (i.e. right
+              // after an item was confirmed in this row) appends a new
+              // empty row in this same section — preset with the
+              // section's type, so it carries that section's diet_type —
+              // and focuses its item dropdown. Enter while the dropdown
+              // is open never reaches here (SearchableSelect selects the
+              // highlighted option instead). An empty row spawns nothing,
+              // and if this section already ends with an empty row that
+              // row is focused rather than duplicated.
+              const handleEnterForNextRow = () => {
+                if (!item.itemId) return;
+                const sectionItems = mealSection.items.filter((entry) =>
+                  sectionDef.type === 'Common'
+                    ? entry.type === 'Common' || !ITEM_TYPES.includes(entry.type)
+                    : entry.type === sectionDef.type
+                );
+                const lastInSection = sectionItems[sectionItems.length - 1];
+                if (lastInSection && lastInSection.uid !== item.uid && !lastInSection.itemId) {
+                  setPendingItemFocusId(
+                    `item-name-${mealSection.uid}-${lastInSection.uid}`
+                  );
+                  return;
+                }
+                const newItem = createItemRow(sectionDef.type);
+                setMealSections((prev) =>
+                  prev.map((s) =>
+                    s.uid === mealSection.uid ? { ...s, items: [...s.items, newItem] } : s
+                  )
+                );
+                setPendingItemFocusId(`item-name-${mealSection.uid}-${newItem.uid}`);
+              };
               return (
-                <ItemGrid key={item.uid}>
+                <ItemGrid
+                  key={item.uid}
+                  onKeyDown={(e) => {
+                    // Insurance for any other input in the row (the item
+                    // dropdown handles its own Enter above): Enter here
+                    // must never submit the whole event form.
+                    if (e.key !== 'Enter' || e.defaultPrevented) return;
+                    const target = e.target;
+                    if (
+                      target &&
+                      (target.tagName === 'INPUT' ||
+                        target.tagName === 'SELECT' ||
+                        target.tagName === 'TEXTAREA')
+                    ) {
+                      e.preventDefault();
+                    }
+                  }}
+                >
                   <Cell>
                     <CellLabel htmlFor={`item-name-${base}`}>Item *</CellLabel>
                     <SearchableSelect
@@ -1150,6 +1214,7 @@ const AddEvent = () => {
                       filterFn={itemFilterFn}
                       allowCreate
                       onCreateNew={(query) => openAddItem(mealSection.uid, item.uid, query)}
+                      onEnterWhenClosed={handleEnterForNextRow}
                       invalid={!!itemErrors?.name}
                       describedBy={itemErrors?.name ? `item-name-error-${base}` : undefined}
                     />

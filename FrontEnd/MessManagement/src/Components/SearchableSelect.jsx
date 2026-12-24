@@ -203,6 +203,7 @@ const SearchableSelect = ({
   clearable = true,
   allowCreate = false,
   onCreateNew,
+  onEnterWhenClosed,
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -314,6 +315,9 @@ const SearchableSelect = ({
     }
     if (event.key === 'Enter') {
       if (open) {
+        // Enter while the list is open confirms the highlighted option
+        // (or the "+ Add ..." row) — normal combobox behaviour, and it
+        // must never fall through to submitting an enclosing form.
         event.preventDefault();
         if (showCreate && activeRow === results.length) {
           onCreateNew(cleanQuery);
@@ -321,6 +325,14 @@ const SearchableSelect = ({
           return;
         }
         commit(results[activeRow]);
+        return;
+      }
+      // List closed: hand Enter to the caller (e.g. rapid item entry
+      // adds the next row) and keep it from submitting an enclosing
+      // form. Without a handler the key is left to bubble as before.
+      if (onEnterWhenClosed) {
+        event.preventDefault();
+        onEnterWhenClosed();
       }
       return;
     }
