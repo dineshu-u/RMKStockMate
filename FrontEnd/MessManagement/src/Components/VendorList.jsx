@@ -59,6 +59,12 @@ const Container = styled.div`
   background: #ffffff;
   border-radius: 8px;
   box-shadow: 0 0 15px rgba(0, 0, 0, 0.1);
+  box-sizing: border-box;
+
+  @media (max-width: 768px) {
+    margin: 10px auto;
+    padding: 12px;
+  }
 `;
 
 const Title = styled.h1`
@@ -83,6 +89,7 @@ const SearchInput = styled.input`
 
 const TableScroll = styled.div`
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
@@ -193,6 +200,14 @@ const Modal = styled.div`
   width: 90%;
   max-height: 90vh;
   overflow-y: auto;
+  box-sizing: border-box;
+
+  @media (max-width: 768px) {
+    width: 95vw;
+    max-width: 95vw;
+    max-height: 90vh;
+    padding: 18px 14px;
+  }
 `;
 
 const ModalHeader = styled.div`

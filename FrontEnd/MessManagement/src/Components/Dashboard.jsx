@@ -55,6 +55,13 @@ const EmailModal = styled.div`
   }
   max-height: calc(100vh - 40px);
   overflow-y: auto;
+
+  @media (max-width: 768px) {
+    width: 95vw;
+    max-width: 95vw;
+    max-height: 90vh;
+    padding: 20px 16px;
+  }
 `;
 
 const EmailModalTitle = styled.h2`

@@ -13,6 +13,19 @@ const Container = styled.div`
   background: #ffffff;
   border-radius: 8px;
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+
+  @media (max-width: 768px) {
+    margin: 10px auto;
+    padding: 12px;
+  }
+`;
+
+const TableScroll = styled.div`
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 `;
 
 const Title = styled.h1`
@@ -154,6 +167,7 @@ const EventList = () => {
           onChange={(e) => setSearchTerm(e.target.value)}
         />
       </SearchContainer>
+      <TableScroll>
       <EventTable>
         <thead>
           <tr>
@@ -194,6 +208,7 @@ const EventList = () => {
           })}
         </tbody>
       </EventTable>
+      </TableScroll>
     </Container>
   );
 };

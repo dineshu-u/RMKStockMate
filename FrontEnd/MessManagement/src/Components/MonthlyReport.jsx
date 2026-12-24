@@ -51,7 +51,9 @@ const PrintPageStyle = createGlobalStyle`
 
 const TableContainer = styled.div`
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 
   @media print {
     overflow: visible !important;
@@ -157,9 +159,15 @@ const DateRange = styled.div`
   display: flex;
   justify-content: space-between;
   margin-bottom: 20px;
+  flex-wrap: wrap;
+  gap: 8px;
   h3 {
     margin: 0;
     font-size: 17px;
+  }
+
+  @media (max-width: 768px) {
+    flex-direction: column;
   }
 `;
 

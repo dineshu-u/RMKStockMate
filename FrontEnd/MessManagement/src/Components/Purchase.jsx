@@ -26,6 +26,12 @@ const Container = styled.div`
     color: #164863;
     text-align: center;
   }
+
+  @media (max-width: 768px) {
+    h1 {
+      font-size: 1.5rem;
+    }
+  }
 `;
 
 const FormContainer = styled.div`
@@ -39,6 +45,7 @@ const FormContainer = styled.div`
 
 const TableScroll = styled.div`
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
@@ -62,6 +69,15 @@ const InputNumber = styled.input`
   margin-left: 10px;
   margin-top: 24px;
   width: 190px;
+
+  @media (max-width: 768px) {
+    width: 100%;
+    max-width: 100%;
+    margin-left: 0;
+    margin-top: 8px;
+    box-sizing: border-box;
+    font-size: 16px;
+  }
 `;
 
 const AddButton = styled.button`
@@ -77,6 +93,14 @@ const AddButton = styled.button`
 
   &:hover {
     background-color: #0a3d62;
+  }
+
+  @media (max-width: 768px) {
+    width: 100%;
+    margin-left: 0;
+    margin-top: 8px;
+    min-height: 44px;
+    font-size: 16px;
   }
 `;
 

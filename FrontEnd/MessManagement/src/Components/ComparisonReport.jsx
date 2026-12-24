@@ -19,6 +19,20 @@ const Container = styled.div`
   }
 `;
 
+/* Wide comparison table swipes sideways inside this wrapper on mobile;
+   in print it must stay fully visible. */
+const TableScroll = styled.div`
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+
+  @media print {
+    overflow: visible !important;
+  }
+`;
+
 const ItemTable = styled.table`
   width: 100%;
   border-collapse: collapse;
@@ -241,6 +255,7 @@ export const ComparisonReport = React.forwardRef(({ fromDate, toDate, fromDate1,
         </DateRange>
       )}
 
+      <TableScroll>
       <ItemTable>
         <thead>
           {reportType === 'periods' ? (
@@ -361,6 +376,7 @@ export const ComparisonReport = React.forwardRef(({ fromDate, toDate, fromDate1,
           )}
         </tbody>
       </ItemTable>
+      </TableScroll>
 
       <Footer>
         Copyright © 2024. All rights reserved to DEPARTMENT of INFORMATION TECHNOLOGY - RMKEC

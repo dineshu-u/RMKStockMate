@@ -9,6 +9,12 @@ const Container = styled.div`
     color: #164863;
     text-align: center;
   }
+
+  @media (max-width: 768px) {
+    h1 {
+      font-size: 1.5rem;
+    }
+  }
 `;
 
 const SearchContainer = styled.div`
@@ -57,10 +63,28 @@ const SearchContainer = styled.div`
       transform: scale(0.98);
     }
   }
+
+  @media (max-width: 768px) {
+    flex-wrap: wrap;
+    gap: 10px;
+
+    .search-input {
+      flex: 1 1 100%;
+      width: auto;
+      min-width: 0;
+      margin-right: 0;
+    }
+
+    .search-button {
+      flex: 1 1 100%;
+      min-height: 44px;
+    }
+  }
 `;
 
 const TableScroll = styled.div`
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;

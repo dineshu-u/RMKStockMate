@@ -181,7 +181,7 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
         </div>
       </div>
 
-      <div style={{ overflowX: 'auto' }}>
+      <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', maxWidth: '100%' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
           <thead>
             <tr style={{ background: '#0f4c6c', color: '#fff' }}>

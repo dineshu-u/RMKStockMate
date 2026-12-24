@@ -30,6 +30,14 @@ const LoginForm = styled.div`
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
   width: 300px;
   max-width: 90%;
+
+  @media (max-width: 768px) {
+    left: 50%;
+    width: min(420px, 94vw);
+    max-width: 94vw;
+    padding: 36px 20px;
+    box-sizing: border-box;
+  }
 `;
 
 const FlowerLogo = styled.div`
@@ -45,6 +53,11 @@ const LogoImage = styled.img`
   border-radius: 20px;
   background-color: transparent;
   margin-bottom: 10px;
+
+  @media (max-width: 768px) {
+    width: 160px;
+    height: 80px;
+  }
 `;
 
 const FormGroup = styled.div`
@@ -67,6 +80,13 @@ const SubmitButton = styled.button`
   cursor: pointer;
   font-size: 16px;
   margin-left: 33%;
+
+  @media (max-width: 768px) {
+    width: 100%;
+    margin-left: 0;
+    min-height: 48px;
+    box-sizing: border-box;
+  }
 `;
 
 const ErrorMessage = styled.div`

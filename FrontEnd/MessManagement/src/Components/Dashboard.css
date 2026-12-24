@@ -694,3 +694,46 @@
     page-break-inside: avoid !important;
   }
 }
+
+/* Mobile phones (<= 768px), screen only: summary cards and charts stack
+   to a single full-width column, and the print/email actions become
+   big full-width tap targets. Desktop and all @media print rules above
+   are unchanged. */
+@media (max-width: 768px) {
+  .grid-container {
+    grid-template-columns: 1fr;
+  }
+
+  .home-grid-db {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .grid-item-db {
+    height: auto;
+    min-height: 280px;
+    border-radius: 20px;
+    padding: 12px;
+  }
+
+  .grid-item-db-title {
+    font-size: 1.25rem;
+  }
+
+  .dashboard-print-btn {
+    flex: 1 1 100%;
+    min-height: 44px;
+    padding: 12px 16px;
+    font-size: 16px;
+  }
+
+  .dropbutton {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .recharts-wrapper,
+  .recharts-surface {
+    max-width: 100%;
+  }
+}

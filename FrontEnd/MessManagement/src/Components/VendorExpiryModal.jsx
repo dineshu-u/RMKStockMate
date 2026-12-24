@@ -32,6 +32,12 @@ const Panel = styled.div`
   flex-direction: column;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
   overflow: hidden;
+
+  @media (max-width: 768px) {
+    width: 95vw;
+    max-width: 95vw;
+    max-height: 90vh;
+  }
 `;
 
 const PanelHeader = styled.div`

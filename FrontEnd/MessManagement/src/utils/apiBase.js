@@ -20,7 +20,32 @@ function isLoopbackHost(hostname) {
 
 export function resolveApiBaseUrl(rawValue, pageLocation) {
   const raw = String(rawValue || '').trim();
-  if (!raw) return '';
+  if (!raw) {
+    // No VITE_RMK_MESS_URL configured. When the page itself is served by
+    // the Vite dev server (any port other than the API's 3002, e.g. a
+    // phone opening http://192.168.x.x:5173), relative URLs would hit
+    // the dev server, not the backend — fall back to the API port on
+    // the page's own host. When served from Express itself (port 3002
+    // or no explicit port) '' keeps requests on the same origin.
+    const host = pageLocation?.hostname;
+    if (!host) return '';
+    let port = pageLocation?.port ? String(pageLocation.port) : '';
+    let protocol = pageLocation?.protocol || 'http:';
+    if (!port && pageLocation?.origin) {
+      try {
+        const origin = new URL(pageLocation.origin);
+        port = origin.port;
+        protocol = origin.protocol;
+      } catch (_) {
+        // fall through with the values above
+      }
+    }
+    if (port && port !== '3002') {
+      const safeHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+      return `${protocol}//${safeHost}:3002`;
+    }
+    return '';
+  }
 
   let parsed;
   try {

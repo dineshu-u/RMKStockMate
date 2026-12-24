@@ -35,6 +35,25 @@ describe('resolveApiBaseUrl (LAN/phone access)', () => {
     expect(resolveApiBaseUrl('/api/', { hostname: 'localhost' })).toBe('/api');
   });
 
+  it('missing env on a dev-server page (phone via :5173) falls back to :3002 on the page host', () => {
+    expect(
+      resolveApiBaseUrl('', { protocol: 'http:', hostname: '192.168.1.20', port: '5173' })
+    ).toBe('http://192.168.1.20:3002');
+    expect(
+      resolveApiBaseUrl(undefined, { protocol: 'http:', hostname: 'localhost', port: '5173' })
+    ).toBe('http://localhost:3002');
+  });
+
+  it('missing env on the Express origin itself stays relative', () => {
+    expect(
+      resolveApiBaseUrl('', { protocol: 'http:', hostname: '192.168.1.20', port: '3002' })
+    ).toBe('');
+    expect(
+      resolveApiBaseUrl('', { protocol: 'https:', hostname: 'mess.example.com', port: '' })
+    ).toBe('');
+    expect(resolveApiBaseUrl('', undefined)).toBe('');
+  });
+
   it('falls back to the raw value without a location', () => {
     expect(resolveApiBaseUrl('http://localhost:3002', undefined)).toBe('http://localhost:3002');
   });

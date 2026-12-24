@@ -24,6 +24,14 @@ const Container = styled.div`
     font-size: 2.1rem;
     font-weight: 700;
   }
+
+  @media (max-width: 768px) {
+    padding: 8px 4px 32px;
+
+    h1 {
+      font-size: 1.6rem;
+    }
+  }
 `;
 
 const DateBar = styled.div`
@@ -124,7 +132,14 @@ const EntryTableWrapper = styled.div`
   border-radius: 10px;
   padding: 18px;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+  box-sizing: border-box;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+
+  @media (max-width: 768px) {
+    padding: 10px;
+  }
 `;
 
 const EntryTable = styled.table`

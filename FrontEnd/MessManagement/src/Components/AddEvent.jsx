@@ -59,6 +59,13 @@ const Form = styled.form`
   padding: 20px;
   border-radius: 8px;
   background: #ffffff;
+  box-sizing: border-box;
+
+  @media (max-width: 768px) {
+    margin: 8px auto;
+    padding: 12px;
+    width: 100%;
+  }
 `;
 
 const Section = styled.div`
@@ -180,6 +187,14 @@ const MealHeader = styled.div`
 
   .meal-type {
     width: 190px;
+  }
+
+  @media (max-width: 768px) {
+    .meal-type {
+      width: 100%;
+      flex: 1 1 100%;
+      min-width: 0;
+    }
   }
 `;
 
@@ -400,6 +415,13 @@ const ModalPanel = styled.div`
   display: flex;
   flex-direction: column;
   gap: 12px;
+
+  @media (max-width: 768px) {
+    width: 95vw;
+    max-width: 95vw;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
 `;
 
 const ModalTitle = styled.h3`

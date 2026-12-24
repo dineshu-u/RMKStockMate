@@ -17,6 +17,20 @@ const Container = styled.div`
   }
 `;
 
+/* Wide report table swipes sideways inside this wrapper on mobile;
+   in print it must stay fully visible (see @media print below). */
+const TableScroll = styled.div`
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+
+  @media print {
+    overflow: visible !important;
+  }
+`;
+
 const ItemTable = styled.table`
   width: 100%;
   border-collapse: collapse;
@@ -84,10 +98,16 @@ const DateRange = styled.div`
   display: flex;
   justify-content: space-between;
   margin-bottom: 20px;
+  flex-wrap: wrap;
+  gap: 8px;
 
   h2 {
     margin: 0;
     font-size: 20px;
+  }
+
+  @media (max-width: 768px) {
+    flex-direction: column;
   }
 `;
 
@@ -176,6 +196,7 @@ export const CategoryReport = React.forwardRef(({ fromDate, toDate }, ref) => {
         <h2>From: {fromDate}</h2>
         <h2>To: {toDate}</h2>
       </DateRange>
+      <TableScroll>
       <ItemTable>
         <thead>
           <tr>
@@ -213,6 +234,7 @@ export const CategoryReport = React.forwardRef(({ fromDate, toDate }, ref) => {
         </tr>
         </tbody>
       </ItemTable>
+      </TableScroll>
       <Footer>
                 Copyright © 2024. All rights reserved to DEPARTMENT of INFORMATION TECHNOLOGY - RMKEC
             </Footer>

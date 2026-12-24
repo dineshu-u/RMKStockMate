@@ -166,7 +166,7 @@ describe('View Event Menu print (A4 portrait, headings kept with content)', () =
 
   it('app chrome carries no-print and index.css hides it in print', () => {
     expect(readSrc('NavBar.jsx')).toContain('<Header className="no-print">');
-    expect(readSrc('SideBar.jsx')).toContain('<SidebarContainer className="no-print">');
+    expect(readSrc('SideBar.jsx')).toMatch(/<SidebarContainer[^>]*no-print/);
     expect(readSrc('AgentDrawer.jsx')).toContain('className="no-print"');
     const indexCss = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8');
     expect(indexCss).toMatch(/@media print \{\s*\.no-print \{[^}]*display: none !important/s);

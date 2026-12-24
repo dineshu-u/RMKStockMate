@@ -215,6 +215,13 @@ const PeriodCard = styled.div`
   gap: 12px;
   min-width: 320px;
 
+  @media (max-width: 768px) {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12px;
+  }
+
   h4 {
     margin: 0;
     font-size: 16px;
@@ -273,6 +280,12 @@ const ActionButton = styled.button`
 
   &:active {
     transform: translateY(1px);
+  }
+
+  @media (max-width: 768px) {
+    width: 100%;
+    min-height: 48px;
+    font-size: 16px;
   }
 `;
 
@@ -424,7 +437,9 @@ const MonthlyHeader = styled.div`
 
 const TableWrapper = styled.div`
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   margin-bottom: 20px;
   border-radius: 6px;
   border: 1px solid #cbd5e1;

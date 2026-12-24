@@ -40,6 +40,7 @@ const ReportContainer = styled.div`
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
 `;
 
@@ -381,6 +382,13 @@ const Modal = styled.div`
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
   max-height: calc(100vh - 40px);
   overflow-y: auto;
+
+  @media (max-width: 768px) {
+    width: 95vw;
+    max-width: 95vw;
+    max-height: 90vh;
+    padding: 20px 16px;
+  }
 `;
 
 const FormGroup = styled.div`

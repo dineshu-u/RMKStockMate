@@ -41,6 +41,44 @@ textarea:focus-visible {
   outline: 3px solid #164863;
   outline-offset: 2px;
 }
+/*
+ * Mobile phones (<= 768px): larger touch targets, 16px form text (also
+ * stops iOS input zoom), and no horizontal page overflow. Desktop
+ * (> 768px) and every @media print rule are untouched — A4 paper is
+ * wider than 768px, so these rules never apply to printouts.
+ */
+@media (max-width: 768px) {
+  html, body, #root {
+    max-width: 100%;
+  }
+  body {
+    overflow-x: hidden;
+    font-size: 16px;
+  }
+  input, select, textarea {
+    font-size: 16px;
+    min-height: 44px;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  button {
+    min-height: 44px;
+  }
+  img, svg, video {
+    max-width: 100%;
+  }
+  /* Charts and pickers must shrink with their (now full-width) cards. */
+  .recharts-responsive-container {
+    max-width: 100% !important;
+  }
+  .MuiFormControl-root {
+    max-width: 100%;
+  }
+  .Toastify__toast {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
 /* App chrome (navbar/sidebar/Ask Assistant/buttons marked .no-print)
    never appears in any printout, whichever page triggers printing. */
 @media print {

@@ -1,5 +1,5 @@
-import React from "react";
-import { Outlet } from 'react-router-dom';
+import React, { useEffect, useState } from "react";
+import { Outlet, useLocation } from 'react-router-dom';
 import NavBar from "./NavBar";
 import styled from 'styled-components';
 import Navigation from "./Navigation";
@@ -43,6 +43,24 @@ const MainFrame = styled.main`
      "Ask Assistant" button never covers the last rows/actions. */
   padding: 16px 20px 84px;
   background-color: #f4f4f4;
+
+  @media (max-width: 768px) {
+    padding: 12px 12px 84px;
+  }
+`;
+
+/* Dark backdrop behind the mobile navigation drawer (<= 768px only;
+   never rendered on desktop, where the sidebar is always visible). */
+const MobileNavBackdrop = styled.div`
+  display: none;
+
+  @media (max-width: 768px) {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    z-index: 150;
+  }
 `;
 
 const Footer = styled.footer`
@@ -55,12 +73,49 @@ const Footer = styled.footer`
 `;
 
 const Layout = () => {
+    const [mobileNavOpen, setMobileNavOpen] = useState(false);
+    const location = useLocation();
+
+    const closeMobileNav = () => setMobileNavOpen(false);
+
+    // The drawer closes itself whenever the route changes (link taps
+    // also close it via SideBar), on Escape, and locks body scroll
+    // while it is open on small screens.
+    useEffect(() => {
+        setMobileNavOpen(false);
+    }, [location.pathname]);
+
+    useEffect(() => {
+        if (!mobileNavOpen) return undefined;
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape') closeMobileNav();
+        };
+        document.addEventListener('keydown', onKeyDown);
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        return () => {
+            document.removeEventListener('keydown', onKeyDown);
+            document.body.style.overflow = previousOverflow;
+        };
+    }, [mobileNavOpen]);
+
     return (
         <LayoutContainer>
-            <NavBar />
+            <NavBar
+                menuOpen={mobileNavOpen}
+                onMenuClick={() => setMobileNavOpen(true)}
+            />
+            {mobileNavOpen && (
+                <MobileNavBackdrop
+                    className="no-print"
+                    data-testid="mobile-nav-backdrop"
+                    aria-hidden="true"
+                    onClick={closeMobileNav}
+                />
+            )}
             <MainContent>
                 <SidebarAside>
-                    <SideBar />
+                    <SideBar mobileOpen={mobileNavOpen} onClose={closeMobileNav} />
                 </SidebarAside>
                 <ContentArea>
                     <Navigation />

@@ -52,12 +52,20 @@ const TopActions = styled.div`
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
+
+  @media (max-width: 768px) {
+    width: 100%;
+  }
 `;
 
 const SearchWrapper = styled.div`
   position: relative;
   display: flex;
   align-items: center;
+
+  @media (max-width: 768px) {
+    flex: 1 1 100%;
+  }
 
   svg {
     position: absolute;
@@ -81,6 +89,12 @@ const SearchInput = styled.input`
     border-color: #164863;
     box-shadow: 0 0 0 3px rgba(22, 72, 99, 0.15);
   }
+
+  @media (max-width: 768px) {
+    width: 100%;
+    min-width: 0;
+    font-size: 16px;
+  }
 `;
 
 const NewAlbumButton = styled.button`
@@ -98,6 +112,13 @@ const NewAlbumButton = styled.button`
 
   &:hover {
     background-color: #0d3449;
+  }
+
+  @media (max-width: 768px) {
+    flex: 1 1 100%;
+    justify-content: center;
+    min-height: 48px;
+    font-size: 16px;
   }
 `;
 
@@ -319,6 +340,13 @@ const ModalCard = styled.div`
   overflow-y: auto;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
   box-sizing: border-box;
+
+  @media (max-width: 768px) {
+    width: 95vw;
+    max-width: 95vw;
+    max-height: 90vh;
+    padding: 18px 14px;
+  }
 `;
 
 const ModalTitle = styled.h3`

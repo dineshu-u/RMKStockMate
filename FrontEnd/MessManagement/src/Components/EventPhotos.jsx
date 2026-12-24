@@ -20,6 +20,10 @@ const GallerySection = styled.section`
   border: 1px solid #e1e8ed;
   border-radius: 12px;
   padding: 20px 22px;
+
+  @media (max-width: 768px) {
+    padding: 14px 12px;
+  }
 `;
 
 const GalleryHeader = styled.div`
@@ -45,6 +49,10 @@ const UploadControls = styled.div`
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+
+  @media (max-width: 768px) {
+    width: 100%;
+  }
 `;
 
 const CaptionInput = styled.input`
@@ -58,6 +66,13 @@ const CaptionInput = styled.input`
   &:focus {
     outline: none;
     border-color: #164863;
+  }
+
+  @media (max-width: 768px) {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    font-size: 16px;
   }
 `;
 
@@ -82,12 +97,25 @@ const UploadButton = styled.button`
     background-color: #94a3b8;
     cursor: not-allowed;
   }
+
+  @media (max-width: 768px) {
+    flex: 1 1 100%;
+    justify-content: center;
+    min-height: 48px;
+    font-size: 16px;
+  }
 `;
 
 const PhotoGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 12px;
+
+  /* Phones: a clean two-column thumbnail grid. */
+  @media (max-width: 768px) {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
 `;
 
 const PhotoCard = styled.figure`
@@ -164,6 +192,10 @@ const LightboxOverlay = styled.div`
   z-index: 1500;
   padding: 20px;
   box-sizing: border-box;
+
+  @media (max-width: 768px) {
+    padding: 10px;
+  }
 `;
 
 const LightboxImage = styled.img`
@@ -196,6 +228,11 @@ const LightboxNavButton = styled.button`
   width: 42px;
   height: 42px;
   display: inline-flex;
+
+  @media (max-width: 768px) {
+    width: 44px;
+    height: 44px;
+  }
   align-items: center;
   justify-content: center;
   cursor: pointer;

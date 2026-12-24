@@ -26,6 +26,13 @@ const ButtonContainer = styled.div`
   margin-bottom: 20px;
   top: 150px;
   z-index: 10;
+  flex-wrap: wrap;
+
+  @media (max-width: 768px) {
+    button {
+      flex: 1 1 100%;
+    }
+  }
 
   /* Print Monthly Report / Export to Excel / Send Report / Residential
      Mail are screen-only actions — never on the printed ledger. */
@@ -38,6 +45,7 @@ const ReportContainer = styled.div`
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
 
   @media print {
@@ -179,6 +187,13 @@ const Modal = styled.div`
   }
   max-height: calc(100vh - 40px);
   overflow-y: auto;
+
+  @media (max-width: 768px) {
+    width: 95vw;
+    max-width: 95vw;
+    max-height: 90vh;
+    padding: 20px 16px;
+  }
 `;
 
 const ModalTitle = styled.h2`

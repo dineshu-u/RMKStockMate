@@ -25,6 +25,26 @@ const SidebarContainer = styled.div`
   padding: 12px 10px;
   box-sizing: border-box;
   overflow-y: auto;
+
+  /* Mobile (<= 768px): the sidebar leaves the page flow and becomes a
+     slide-in drawer, parked off-canvas until Layout adds .mobile-open.
+     Desktop (> 768px) keeps the sticky sidebar exactly as before. */
+  @media (max-width: 768px) {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100dvh;
+    width: min(300px, 85vw);
+    z-index: 200;
+    transform: translateX(-105%);
+    transition: transform 0.25s ease;
+    box-shadow: none;
+
+    &.mobile-open {
+      transform: translateX(0);
+      box-shadow: 6px 0 24px rgba(15, 23, 42, 0.35);
+    }
+  }
 `;
 
 const SidebarList = styled.ul`
@@ -95,9 +115,18 @@ const SidebarItem = styled.li`
       height: 24px;
     }
   }
+
+  @media (max-width: 768px) {
+    a {
+      font-size: 16px;
+      min-height: 48px;
+      padding: 12px 10px;
+      box-sizing: border-box;
+    }
+  }
 `;
 
-const SideBar = () => {
+const SideBar = ({ mobileOpen = false, onClose }) => {
   const location = useLocation();
   const isActive = (path) => {
     if (location.pathname === path) return 'active';
@@ -108,8 +137,14 @@ const SideBar = () => {
   };
   const role=window.sessionStorage.getItem("role");
   return (
-    <SidebarContainer className="no-print">
-      <SidebarList>
+    <SidebarContainer
+      id="mobile-nav-drawer"
+      className={`no-print${mobileOpen ? ' mobile-open' : ''}`}
+    >
+      {/* Tapping any navigation link closes the mobile drawer (clicks
+          bubble up from the links); Layout also closes it on backdrop
+          tap, Escape, and route changes. */}
+      <SidebarList onClick={onClose}>
         <SidebarItem className={isActive('/dashboard')}>
           <Link to="/dashboard">
             <img src={dashboard} alt="dashboard" />

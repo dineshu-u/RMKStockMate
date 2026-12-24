@@ -30,6 +30,7 @@ const ReportContainer = styled.div`
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
 `;
 
@@ -144,6 +145,13 @@ const Modal = styled.div`
   }
   max-height: calc(100vh - 40px);
   overflow-y: auto;
+
+  @media (max-width: 768px) {
+    width: 95vw;
+    max-width: 95vw;
+    max-height: 90vh;
+    padding: 20px 16px;
+  }
 `;
 
 const ModalTitle = styled.h2`

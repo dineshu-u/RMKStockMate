@@ -27,6 +27,19 @@ const Table = styled.table`
   border-collapse: collapse;
   text-align: center;
   margin-left: 140px;
+
+  @media (max-width: 768px) {
+    width: 100%;
+    margin-left: 0;
+  }
+`;
+
+const TableScroll = styled.div`
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 `;
 
 const Th = styled.th`
@@ -71,6 +84,17 @@ const Select = styled.select`
 const SubmitContainer = styled.div`
   margin-top: 20px;
   text-align: center;
+
+  @media (max-width: 768px) {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    button {
+      width: 100%;
+      margin-right: 0;
+    }
+  }
 
   .add-button {
     padding: 10px 20px;
@@ -184,6 +208,7 @@ const AddItems = () => {
   return (
     <Container>
       <Heading>Add Items</Heading>
+      <TableScroll>
       <Table>
         <thead>
           <tr>
@@ -209,11 +234,13 @@ const AddItems = () => {
           </tr>
         </tbody>
       </Table>
+      </TableScroll>
       <SubmitContainer>
         <SubmitButton onClick={handleSubmit}>Add</SubmitButton>
       </SubmitContainer>
       <SubHeading>Existing Items That Match</SubHeading>
       {filteredItems.length > 0 && (
+        <TableScroll>
         <Table className="table table-bordered">
           <thead>
             <tr>
@@ -230,6 +257,7 @@ const AddItems = () => {
             ))}
           </tbody>
         </Table>
+        </TableScroll>
       )}
       <ToastContainer />
     </Container>

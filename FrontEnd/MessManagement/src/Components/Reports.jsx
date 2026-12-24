@@ -99,6 +99,13 @@ const PresetButton = styled.button`
   &:hover {
     background-color: #D0E8F0;
   }
+
+  @media (max-width: 768px) {
+    flex: 1 1 100%;
+    min-width: 0;
+    min-height: 48px;
+    font-size: 16px;
+  }
 `;
 
 const DatePickerContainer = styled.div`
@@ -154,6 +161,13 @@ const PeriodPickersRow = styled.div`
     min-width: 0;
     margin-bottom: 0 !important;
   }
+
+  @media (max-width: 768px) {
+    .MuiFormControl-root {
+      flex: 1 1 100%;
+      max-width: none;
+    }
+  }
 `;
 
 const FetchButton = styled.button`
@@ -172,6 +186,11 @@ const FetchButton = styled.button`
 
   &:hover {
     background-color: #0d3449;
+  }
+
+  @media (max-width: 768px) {
+    min-height: 48px;
+    font-size: 16px;
   }
 `;
 
