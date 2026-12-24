@@ -103,11 +103,17 @@ describe('mobile styles (source guards)', () => {
     expect(css).toMatch(/@media print \{[\s\S]*?@page dashboard/s);
   });
 
-  it('photo thumbnails use a two-column grid and login centers on phones', () => {
+  it('photo thumbnails use a two-column grid and login is a centered card on phones', () => {
     const photos = read('src/Components/EventPhotos.jsx');
     expect(photos).toMatch(/@media \(max-width: 768px\) \{\s*grid-template-columns: repeat\(2, 1fr\);/);
     const login = read('src/Components/LoginPage.jsx');
-    expect(login).toMatch(/@media \(max-width: 768px\) \{[^}]*left: 50%/s);
+    // Outer wrapper centers the card without horizontal overflow.
+    expect(login).toMatch(/@media \(max-width: 768px\) \{[^}]*min-height: 100dvh[^}]*overflow-x: hidden/s);
+    // Card is a plain full-width box (no absolute offset / fixed width).
+    expect(login).toMatch(/@media \(max-width: 768px\) \{[^}]*position: static[^}]*max-width: 420px[^}]*padding: 24px 18px/s);
+    // Inputs and Sign In button: 46px tall, 16px text (no iOS zoom).
+    expect(login).toMatch(/const Input = styled\.input`[\s\S]*?@media \(max-width: 768px\) \{[^}]*min-height: 46px[^}]*font-size: 16px/s);
+    expect(login).toMatch(/const SubmitButton = styled\.button`[\s\S]*?@media \(max-width: 768px\) \{[^}]*width: 100%[^}]*min-height: 46px[^}]*font-size: 16px/s);
   });
 
   it('wide tables sit in touch-scroll wrappers', () => {

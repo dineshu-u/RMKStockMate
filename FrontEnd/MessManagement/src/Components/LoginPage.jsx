@@ -16,7 +16,21 @@ const PageWrapper = styled.div`
   background-position: center;
   background-size: cover;
   width: 100%;
-  height: 100vh; 
+  height: 100vh;
+
+  /* Mobile (<= 768px): the wrapper itself centers the card in the
+     viewport (the card drops its desktop absolute positioning below),
+     with no horizontal overflow. Desktop layout is unchanged. */
+  @media (max-width: 768px) {
+    min-height: 100dvh;
+    height: auto;
+    padding: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow-x: hidden;
+    box-sizing: border-box;
+  }
 `;
 
 const LoginForm = styled.div`
@@ -31,11 +45,15 @@ const LoginForm = styled.div`
   width: 300px;
   max-width: 90%;
 
+  /* Mobile: a plain full-width card centered by PageWrapper's flex
+     layout (no absolute offset, no fixed min-width, no huge padding),
+     with the logo sitting neatly above the form inside the card. */
   @media (max-width: 768px) {
-    left: 50%;
-    width: min(420px, 94vw);
-    max-width: 94vw;
-    padding: 36px 20px;
+    position: static;
+    transform: none;
+    width: 100%;
+    max-width: 420px;
+    padding: 24px 18px;
     box-sizing: border-box;
   }
 `;
@@ -57,6 +75,7 @@ const LogoImage = styled.img`
   @media (max-width: 768px) {
     width: 160px;
     height: 80px;
+    max-width: 100%;
   }
 `;
 
@@ -69,6 +88,14 @@ const Input = styled.input`
   padding: 10px;
   border: 1px solid #ccc;
   border-radius: 5px;
+
+  /* Mobile: thumb-friendly height; 16px text stops iOS Safari zoom. */
+  @media (max-width: 768px) {
+    width: 100%;
+    min-height: 46px;
+    font-size: 16px;
+    box-sizing: border-box;
+  }
 `;
 
 const SubmitButton = styled.button`
@@ -83,8 +110,9 @@ const SubmitButton = styled.button`
 
   @media (max-width: 768px) {
     width: 100%;
+    min-height: 46px;
+    font-size: 16px;
     margin-left: 0;
-    min-height: 48px;
     box-sizing: border-box;
   }
 `;
@@ -94,6 +122,12 @@ const ErrorMessage = styled.div`
   margin-top: 20px;
   font-size: 18px;
   text-align: center;
+
+  @media (max-width: 768px) {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
 `;
 
 function LoginPage() {
