@@ -102,7 +102,7 @@ describe('View Event Menu print (A4 portrait, headings kept with content)', () =
   it('print keeps the on-screen desktop arrangement (no small-screen stacking), tightened', () => {
     const src = readSrc('EventDetail.jsx');
     // Card fills the printable width with tightened print padding.
-    expect(src).toMatch(/const EventCard = styled\.div`[\s\S]*?@media print \{[^}]*width: 100% !important[^}]*padding: 10px !important/s);
+    expect(src).toMatch(/const EventCard = styled\.div`[\s\S]*?@media print \{[^}]*width: 100% !important[^}]*padding: 6px 10px !important/s);
     expect(src).toMatch(/const PageWrapper = styled\.div`[\s\S]*?@media print \{[^}]*max-width: none !important/s);
     // Desktop row/columns restored in print even though portrait
     // printable width (~718px) is below the responsive breakpoints.
@@ -124,11 +124,11 @@ describe('View Event Menu print (A4 portrait, headings kept with content)', () =
     expect(src).toMatch(/const EventCard = styled\.div`[\s\S]*?@media print \{[^}]*display: block !important/s);
     expect(src).toMatch(/const MealHeader = styled\.div`[\s\S]*?break-after: avoid !important/s);
     // Tightened print sizes/padding so meals fit the portrait page.
-    expect(src).toMatch(/const MenuItemRow = styled\.div`[\s\S]*?@media print \{[^}]*font-size: 12px/s);
+    expect(src).toMatch(/const MenuItemRow = styled\.div`[\s\S]*?@media print \{[^}]*font-size: 11px[^}]*line-height: 1\.2/s);
     expect(src).toMatch(/const PageWrapper = styled\.div`[\s\S]*?@media print \{[^}]*overflow: visible !important/s);
   });
 
-  it('no blank first page: break-inside avoid only on small units, never outer wrappers', () => {
+  it('break-inside avoid on meal blocks + small units only, never outer wrappers (no blank page 1)', () => {
     const src = readSrc('EventDetail.jsx');
     const blockOf = (name) => {
       const start = src.indexOf(`const ${name} = styled.`);
@@ -136,13 +136,14 @@ describe('View Event Menu print (A4 portrait, headings kept with content)', () =
       const end = src.indexOf('`;', start);
       return src.slice(start, end);
     };
-    // Outer wrappers and the whole meal card must stay splittable so
-    // the date + first meal start right under the title on page 1.
-    ['EventCard', 'PageWrapper', 'MealsList', 'MealCard', 'MenuRows'].forEach((name) => {
+    // Outer wrappers must stay splittable so the date + first meal
+    // start right under the title on page 1.
+    ['EventCard', 'PageWrapper', 'MealsList', 'MenuRows'].forEach((name) => {
       expect(blockOf(name)).not.toContain('break-inside: avoid');
     });
-    // Small units keep it: category cards, Non-Veg|Veg row, item rows.
-    ['MenuSection', 'MenuMiddleRow', 'MenuItemRow'].forEach((name) => {
+    // Each individual meal block and the small units inside it keep
+    // break avoidance (tightened sizes make a long Lunch fit a page).
+    ['MealCard', 'MenuSection', 'MenuMiddleRow', 'MenuItemRow'].forEach((name) => {
       expect(blockOf(name)).toContain('break-inside: avoid !important');
     });
     // Headings stay attached to their content.

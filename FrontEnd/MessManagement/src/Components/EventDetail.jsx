@@ -102,7 +102,7 @@ const EventCard = styled.div`
     height: auto !important;
     box-sizing: border-box;
     box-shadow: none;
-    padding: 10px !important;
+    padding: 6px 10px !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -127,7 +127,7 @@ const TitleSection = styled.div`
   justify-content: center;
 
   @media print {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
     break-after: avoid !important;
     page-break-after: avoid !important;
   }
@@ -175,7 +175,7 @@ const TitleDivider = styled.hr`
   margin: 20px 0 0 0;
 
   @media print {
-    margin-top: 10px;
+    margin-top: 6px;
   }
 `;
 
@@ -197,7 +197,7 @@ const EventInfoRow = styled.div`
   @media print {
     flex-direction: row;
     align-items: center;
-    margin-bottom: 8px;
+    margin-bottom: 6px;
     break-after: avoid !important;
     page-break-after: avoid !important;
   }
@@ -276,7 +276,7 @@ const DatePanel = styled.div`
 
   @media print {
     justify-content: flex-start;
-    padding: 8px 12px;
+    padding: 6px 10px;
   }
 `;
 
@@ -332,14 +332,16 @@ const MealCard = styled.div`
   overflow: hidden;
   box-shadow: 0 1px 3px rgba(15, 55, 86, 0.04);
 
-  /* The whole meal card stays splittable between sections: forcing it
-     unbroken would push a tall first meal entirely to page 2, leaving
-     page 1 blank after the title. Each section and heading keeps its
-     own avoidance below, so the first meal always starts right
-     beneath the date header on page 1. */
+  /* Each individual meal block stays together on one page (tightened
+     print sizes below make even a 20+ item Lunch fit a portrait page);
+     if it cannot fit the leftover space it moves cleanly to the next
+     page. The outer event/date wrappers carry no such avoidance, so
+     the header, date, and first meal still start on page 1. */
   @media print {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
     width: 100% !important;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
 
     &:last-child {
       margin-bottom: 0;
@@ -366,7 +368,7 @@ const MealHeader = styled.div`
      it always stays on the same page as the content that follows it. */
   @media print {
     font-size: 14px;
-    padding: 8px 12px;
+    padding: 6px 10px;
     break-after: avoid !important;
     page-break-after: avoid !important;
   }
@@ -426,7 +428,7 @@ const MenuRows = styled.div`
      the grid middle row inside stays side-by-side. */
   @media print {
     display: block !important;
-    padding: 8px 10px;
+    padding: 6px 10px;
   }
 `;
 
@@ -439,7 +441,7 @@ const MenuSection = styled.div`
   @media print {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
-    margin-bottom: 8px;
+    margin-bottom: 6px;
 
     &:last-child {
       margin-bottom: 0;
@@ -486,8 +488,8 @@ const MenuMiddleRow = styled.div`
      small-screen layout the portrait width would otherwise trigger. */
   @media print {
     grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    margin-bottom: 8px;
+    gap: 8px;
+    margin-bottom: 6px;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
@@ -508,8 +510,9 @@ const MenuItemRow = styled.div`
   }
 
   @media print {
-    font-size: 12px;
-    padding: 4px 0;
+    font-size: 11px;
+    line-height: 1.2;
+    padding: 2px 0;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
@@ -555,8 +558,8 @@ const PrintHeader = styled.div`
   /* Tightened in print so the title/date/first meal share page 1. */
   @media print {
     display: block;
-    margin-bottom: 10px;
-    padding-bottom: 8px;
+    margin-bottom: 6px;
+    padding-bottom: 6px;
   }
 `;
 
