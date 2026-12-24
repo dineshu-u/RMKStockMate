@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import styled from 'styled-components';
 import { FaSearch } from 'react-icons/fa';
@@ -59,7 +59,27 @@ const EventTable = styled.table`
   }
 
   tr:hover td {
-    background: #f8fafc;
+    background: #eaf3fb;
+  }
+`;
+
+// The entire event row is clickable (and keyboard-focusable): pointer
+// cursor + light-blue hover/focus tint make that obvious at a glance.
+const EventRow = styled.tr`
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+
+  &:hover td {
+    background: #eaf3fb;
+  }
+
+  &:focus-visible {
+    outline: 3px solid #164863;
+    outline-offset: -3px;
+
+    td {
+      background: #eaf3fb;
+    }
   }
 `;
 
@@ -93,6 +113,19 @@ function countDietCategories(mealDetails) {
 const EventList = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [events, setEvents] = useState([]);
+  const navigate = useNavigate();
+
+  const openEvent = (id) => navigate(`/dashboard/eventlist/${id}`);
+
+  // Keyboard: Enter/Space on the focused row opens the event. When
+  // focus is on the inner name link, Enter is left to the link itself
+  // (it fires its own click) so the event never opens twice.
+  const handleRowKeyDown = (e, id) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.key === 'Enter' && e.target.closest('a, button, input, select, textarea')) return;
+    e.preventDefault();
+    openEvent(id);
+  };
 
   useEffect(() => {
     axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/event/events`)
@@ -134,9 +167,20 @@ const EventList = () => {
           {filteredEvents.map((event) => {
             const counts = countDietCategories(event.meal_details);
             return (
-              <tr key={event.id}>
+              <EventRow
+                key={event.id}
+                tabIndex={0}
+                onClick={() => openEvent(event.id)}
+                onKeyDown={(e) => handleRowKeyDown(e, event.id)}
+              >
                 <td>
-                  <Link to={`/dashboard/eventlist/${event.id}`} style={{ color: '#164863', fontWeight: 600, textDecoration: 'none' }}>
+                  {/* stopPropagation: the link navigates itself, so the
+                      row handler must not also fire for the same click. */}
+                  <Link
+                    to={`/dashboard/eventlist/${event.id}`}
+                    style={{ color: '#164863', fontWeight: 600, textDecoration: 'none' }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     {event.event_name}
                   </Link>
                 </td>
@@ -144,7 +188,7 @@ const EventList = () => {
                 <td>{counts.nonVeg}</td>
                 <td>{counts.common}</td>
                 <td>{counts.veg}</td>
-              </tr>
+              </EventRow>
             );
           })}
         </tbody>
