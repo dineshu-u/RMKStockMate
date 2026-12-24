@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import styled from 'styled-components';
+import Swal from 'sweetalert2';
 import { toast } from 'react-toastify';
 import { FaCamera, FaTimes, FaTrash, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
 import { API_BASE_URL, resolveAssetUrl } from '../utils/apiBase';
@@ -344,7 +345,21 @@ function EventPhotos({ eventId, albumId }) {
 
   const handleDelete = async (photo) => {
     const label = photo.caption || photo.original_name || 'this photo';
-    if (!window.confirm(`Delete photo "${label}"? This cannot be undone.`)) return;
+    const result = await Swal.fire({
+      title: 'Delete Photo?',
+      text: `Delete "${label}"? This cannot be undone.`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Delete',
+      confirmButtonColor: '#dc2626',
+      cancelButtonText: 'Cancel',
+      cancelButtonColor: '#64748b',
+      focusConfirm: true,
+      allowEnterKey: true,
+      allowEscapeKey: true,
+      reverseButtons: true,
+    });
+    if (!result.isConfirmed) return;
     setDeletingId(photo.id);
     try {
       await axios.delete(`${baseEndpoint}/photos/${photo.id}`);
@@ -419,7 +434,11 @@ function EventPhotos({ eventId, albumId }) {
                 loading="lazy"
                 onClick={() => setSelectedIndex(index)}
               />
-              <PhotoCaption>{photo.caption || photo.original_name || ''}</PhotoCaption>
+              {/* Caption line only for a distinct custom caption; otherwise
+                  the filename appears once, in the muted meta row below. */}
+              {photo.caption && photo.caption !== photo.original_name && (
+                <PhotoCaption>{photo.caption}</PhotoCaption>
+              )}
               <PhotoMeta>
                 <span>{photo.original_name || ''}</span>
                 <DeletePhotoButton

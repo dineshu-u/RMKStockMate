@@ -710,10 +710,14 @@ function EventPhotosPage() {
       text: `Delete "${selectedAlbum.title}" and all its photos? This cannot be undone.`,
       icon: 'warning',
       showCancelButton: true,
+      confirmButtonText: 'Delete',
       confirmButtonColor: '#dc2626',
-      cancelButtonColor: '#164863',
-      confirmButtonText: 'Yes, delete album',
       cancelButtonText: 'Cancel',
+      cancelButtonColor: '#64748b',
+      focusConfirm: true,
+      allowEnterKey: true,
+      allowEscapeKey: true,
+      reverseButtons: true,
     });
     if (!result.isConfirmed) return;
     setDeletingAlbum(true);
