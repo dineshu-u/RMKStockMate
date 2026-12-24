@@ -21,7 +21,10 @@ const eventPhotosRtr = require('./Routes/eventPhotos');
 const attendanceRtr = require('./Routes/Attendance');
 const eventItemsRtr = require('./Routes/eventItems');
 const draftsRtr = require('./Routes/drafts');
-const agentRtr = require('./Routes/Agent');
+// AI assistant service (Routes/Agent.js) is kept in the repo but currently
+// UNMOUNTED: no client UI is shown and /ai/* is not reachable. To bring it
+// back: uncomment this require and the app.use('/ai', ...) line below.
+// const agentRtr = require('./Routes/Agent');
 const emailsRtr = require('./Routes/Emails');
 const { requireAuth } = require('./middleware/auth');
 const db = require('./db');
@@ -53,7 +56,7 @@ app.use('/graph', requireAuth, graphItem);
 app.use('/attendance', requireAuth, attendanceRtr);
 app.use('/eventItems', requireAuth, eventItemsRtr);
 app.use('/drafts', requireAuth, draftsRtr);
-app.use('/ai', requireAuth, agentRtr);
+// app.use('/ai', requireAuth, agentRtr); // AI assistant — disabled for now (see require above)
 app.use('/emails', requireAuth, emailsRtr);
 // Note: vendor routes live under /event/vendors (protected above).
 

@@ -22,6 +22,11 @@ import VendorList from "./Components/VendorList.jsx";
 import Attendance from "./Components/Attendance.jsx";
 import PrintAttendanceReport from "./Components/PrintAttendanceReport.jsx";
 import AgentDrawer from "./Components/AgentDrawer.jsx";
+
+// AI Assistant is kept in the codebase but hidden from client screens
+// for now. To bring it back: flip this to true (one-line change) — the
+// backend /ai routes must also be re-mounted in BackEnd/server.js.
+const SHOW_AI_ASSISTANT = false;
 import ProtectedRoute from "./Components/ProtectedRoute.jsx";
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -66,8 +71,9 @@ function App() {
             <Route path="attendance-report" element={<PrintAttendanceReport />} />
           </Route>
         </Routes>
-        {/* "Ask Assistant" drawer — only renders on /dashboard pages. */}
-        <AgentDrawer />
+        {/* "Ask Assistant" drawer — only renders on /dashboard pages.
+            Hidden while SHOW_AI_ASSISTANT is false (see top of file). */}
+        {SHOW_AI_ASSISTANT && <AgentDrawer />}
       </Router>
     </div>
   );
