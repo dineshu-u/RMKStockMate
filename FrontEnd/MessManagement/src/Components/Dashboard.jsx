@@ -148,19 +148,6 @@ const EmailAttachmentFileName = styled.span`
   word-break: break-word;
 `;
 
-const EmailConfirmRow = styled.div`
-  margin-bottom: 14px;
-  font-size: 0.95rem;
-  color: #334155;
-`;
-
-const EmailConfirmValue = styled.span`
-  font-weight: 600;
-  color: #0f172a;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-`;
-
 const EmailModalActions = styled.div`
   display: flex;
   justify-content: flex-end;
@@ -209,11 +196,11 @@ function DashBoard() {
     const [lineChartData, setLineChartData] = useState([]);
     const [weeklyCategoryData, setWeeklyCategoryData] = useState([]);
     const [attendanceData, setAttendanceData] = useState(null);
-    // Dashboard expense email modal (shared Reports pattern): 'all' | 'weekly',
-    // step 1 = recipient form, step 2 = confirmation popup.
+    // Dashboard expense email modal (shared Reports pattern): 'all' | 'weekly'.
+    // Single step: Send Email validates and sends immediately (no
+    // separate confirmation popup).
     const [emailModalOpen, setEmailModalOpen] = useState(false);
     const [emailReportType, setEmailReportType] = useState('all');
-    const [emailStep, setEmailStep] = useState(1);
     const [recipientEmail, setRecipientEmail] = useState('');
     const [emailSubject, setEmailSubject] = useState('');
     const [emailMessage, setEmailMessage] = useState('');
@@ -399,7 +386,6 @@ function DashBoard() {
 
     const openEmailModal = (reportType) => {
         setEmailReportType(reportType);
-        setEmailStep(1);
         setRecipientEmail('');
         setEmailSubject(
             reportType === 'weekly'
@@ -417,17 +403,7 @@ function DashBoard() {
     const closeEmailModal = () => {
         if (isSendingEmail) return;
         setEmailModalOpen(false);
-        setEmailStep(1);
         setRecipientEmail('');
-    };
-
-    // Step 1 -> step 2 confirmation (Reports-style recipient validation).
-    const handleReviewEmail = () => {
-        if (!validateEmail(recipientEmail.trim())) {
-            toast.error('Please enter a valid email address, like name@example.com.');
-            return;
-        }
-        setEmailStep(2);
     };
 
     const handleSendExpenseEmail = async () => {
@@ -448,7 +424,6 @@ function DashBoard() {
             });
             toast.success(`Report sent successfully to ${email}`);
             setEmailModalOpen(false);
-            setEmailStep(1);
             setRecipientEmail('');
         } catch (error) {
             console.error('Error sending expense report:', error);
@@ -781,7 +756,6 @@ function DashBoard() {
             {emailModalOpen && (
                 <EmailModalOverlay className="no-print" onClick={closeEmailModal}>
                     <EmailModal onClick={(e) => e.stopPropagation()}>
-                        {emailStep === 1 ? (
                             <>
                                 <EmailModalTitle>
                                     {isWeeklyEmail ? 'Send Weekly Expense Report' : 'Send All Expenses Report'}
@@ -827,42 +801,11 @@ function DashBoard() {
 
                                 <EmailModalActions>
                                     <EmailCancelButton onClick={closeEmailModal} disabled={isSendingEmail}>Cancel</EmailCancelButton>
-                                    <EmailSendModalButton onClick={handleReviewEmail} disabled={isSendingEmail}>
-                                        {isSendingEmail ? 'Sending...' : 'Send Email'}
-                                    </EmailSendModalButton>
-                                </EmailModalActions>
-                            </>
-                        ) : (
-                            <>
-                                <EmailModalTitle>Confirm Email</EmailModalTitle>
-                                <EmailModalSubtitle>Please confirm the details below before sending.</EmailModalSubtitle>
-
-                                <EmailConfirmRow>
-                                    To: <EmailConfirmValue>{recipientEmail.trim()}</EmailConfirmValue>
-                                </EmailConfirmRow>
-                                <EmailConfirmRow>
-                                    Subject: <EmailConfirmValue>{emailSubject.trim()}</EmailConfirmValue>
-                                </EmailConfirmRow>
-
-                                <EmailAttachmentInfo>
-                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                                        <polyline points="14 2 14 8 20 8"></polyline>
-                                        <line x1="16" y1="13" x2="8" y2="13"></line>
-                                        <line x1="16" y1="17" x2="8" y2="17"></line>
-                                        <polyline points="10 9 9 9 8 9"></polyline>
-                                    </svg>
-                                    <EmailAttachmentFileName title={emailAttachmentFileName}>{emailAttachmentFileName}</EmailAttachmentFileName>
-                                </EmailAttachmentInfo>
-
-                                <EmailModalActions>
-                                    <EmailCancelButton onClick={() => setEmailStep(1)} disabled={isSendingEmail}>Back</EmailCancelButton>
                                     <EmailSendModalButton onClick={handleSendExpenseEmail} disabled={isSendingEmail}>
                                         {isSendingEmail ? 'Sending...' : 'Send Email'}
                                     </EmailSendModalButton>
                                 </EmailModalActions>
                             </>
-                        )}
                     </EmailModal>
                 </EmailModalOverlay>
             )}

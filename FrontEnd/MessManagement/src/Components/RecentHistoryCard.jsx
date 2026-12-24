@@ -38,16 +38,23 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
       const res = await axios.get(`${API_BASE}/${mode}/recent?${params.toString()}`);
       if (reqId === reqIdRef.current) {
         const data = Array.isArray(res.data) ? res.data : [];
-        setRows((prevRows) => {
+        if (trimmedSearch && data.length === 0) {
           // Fuse fallback: the server's exact LIKE finds nothing for a
-          // typo (e.g. "chiken"), so keep the already-loaded rows and let
-          // visibleRows' existing searchItems/Fuse ranking filter them,
-          // instead of clearing the list. A date pick still narrows them.
-          if (trimmedSearch && data.length === 0) {
-            return dateFilter ? prevRows.filter((r) => r.date === dateFilter) : prevRows;
+          // typo (e.g. "chiken"). Fetch the unfiltered rows (date pick
+          // still applied) and let the shared helper's Fuse ranking in
+          // visibleRows find the intended rows — instead of filtering
+          // whatever stale rows happened to be loaded before.
+          const fallbackParams = new URLSearchParams({ limit: '200' });
+          if (dateFilter) fallbackParams.set('date', dateFilter);
+          const fallback = await axios.get(
+            `${API_BASE}/${mode}/recent?${fallbackParams.toString()}`
+          );
+          if (reqId === reqIdRef.current) {
+            setRows(Array.isArray(fallback.data) ? fallback.data : []);
           }
-          return data;
-        });
+        } else {
+          setRows(data);
+        }
       }
     } catch (err) {
       if (reqId === reqIdRef.current) {
@@ -60,29 +67,15 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
     }
   }, [mode, dateFilter, trimmedSearch]);
 
-  // Rows plus a composed search text (formatted date and, for dispatch,
-  // the campus breakdown) so date/campus words hit the helper's
-  // other-fields tier. Rendering/editing use the original fields.
-  const searchableRows = useMemo(
-    () =>
-      rows.map((r) => {
-        const parts = String(r.date || '').split('-');
-        const formattedDate =
-          parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : '';
-        const campusText = isPurchase
-          ? ''
-          : ` RMK ${r.RMK || 0} RMD ${r.RMD || 0} RMKCET ${r.RMKCET || 0} RMKSCHOOL ${r.RMKSCHOOL || 0}${Number(r.RMKSCHOOL || 0) > 0 ? ' Schools' : ''}`;
-        return { ...r, searchText: `${r.date || ''} ${formattedDate}${campusText}`.trim() };
-      }),
-    [rows, isPurchase]
-  );
-
   // Empty query: full history in its original (server) order, untouched.
-  // Otherwise item -> category -> date/other fields -> Fuse fuzzy.
+  // Otherwise the shared helper ranks matches like the report dropdowns:
+  // item name (exact -> prefix -> contains) -> category -> other fields
+  // -> Fuse fuzzy typo fallback. No composed date/campus search text:
+  // matching stays focused on the item (and its category).
   const visibleRows = useMemo(() => {
-    if (!search.trim()) return searchableRows;
-    return searchItems(searchableRows, search);
-  }, [searchableRows, search]);
+    if (!search.trim()) return rows;
+    return searchItems(rows, search);
+  }, [rows, search]);
 
   useEffect(() => {
     const timer = setTimeout(() => {

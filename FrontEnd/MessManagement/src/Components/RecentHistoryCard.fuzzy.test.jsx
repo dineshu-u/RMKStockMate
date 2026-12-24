@@ -18,11 +18,38 @@ const DISPATCH_ROWS = [
   { id: 2, item: 'RICE', category: 'GRAINS', RMK: 10, RMD: 0, RMKCET: 0, RMKSCHOOL: 0, quantity: 10, date: '2026-12-04' },
 ];
 
+// Simulates the real backend: SQL LIKE over item/category/date
+// (both date formats) before LIMIT; typos match nothing server-side.
+const serverRecent = (rows, url) => {
+  const u = String(url);
+  const param = (name) => {
+    const m = u.match(new RegExp(`[?&]${name}=([^&]*)`));
+    return m ? decodeURIComponent(m[1]) : '';
+  };
+  const search = param('search').toLowerCase();
+  const date = param('date');
+  const limit = parseInt(param('limit'), 10) || 30;
+  let out = rows;
+  if (search) {
+    out = out.filter((r) => {
+      const formatted = r.date ? `${r.date.slice(8, 10)}-${r.date.slice(5, 7)}-${r.date.slice(0, 4)}` : '';
+      return (
+        String(r.item || '').toLowerCase().includes(search) ||
+        String(r.category || '').toLowerCase().includes(search) ||
+        String(r.date || '').includes(search) ||
+        formatted.includes(search)
+      );
+    });
+  }
+  if (date) out = out.filter((r) => r.date === date);
+  return out.slice(0, limit);
+};
+
 const setupAxios = () => {
   axios.get.mockImplementation((url) => {
     const u = String(url);
-    if (u.includes('/purchase/recent')) return Promise.resolve({ data: PURCHASE_ROWS });
-    if (u.includes('/dispatch/recent')) return Promise.resolve({ data: DISPATCH_ROWS });
+    if (u.includes('/purchase/recent')) return Promise.resolve({ data: serverRecent(PURCHASE_ROWS, u) });
+    if (u.includes('/dispatch/recent')) return Promise.resolve({ data: serverRecent(DISPATCH_ROWS, u) });
     return Promise.reject(new Error(`Unexpected GET ${url}`));
   });
 };
@@ -49,7 +76,7 @@ describe('RecentHistoryCard fuzzy search (shared itemSearch helper)', () => {
     expect(visibleItems()).toEqual(['CHICKEN', 'RICE', 'ONION']);
   });
 
-  it('typo "chiken" still finds CHICKEN instantly (Fuse fallback), then a debounced server re-search fires', async () => {
+  it('typo "chiken": server LIKE finds nothing, unfiltered fallback fetch + Fuse finds CHICKEN', async () => {
     const user = userEvent.setup({ delay: null });
     render(<RecentHistoryCard mode="purchase" items={[]} />);
     await screen.findByText('2026-12-01');
@@ -60,17 +87,19 @@ describe('RecentHistoryCard fuzzy search (shared itemSearch helper)', () => {
 
     // Instant client-side ranking over already-loaded rows.
     await waitFor(() => expect(visibleItems()).toEqual(['CHICKEN']));
-    // The debounced (250ms) server search then refetches across the full
-    // table with the raised limit, so matches beyond the latest 30 are found.
-    await waitFor(() => expect(axios.get.mock.calls.length).toBeGreaterThan(callsBefore));
-    const urls = axios.get.mock.calls.map(([url]) => String(url));
-    expect(urls.at(-1)).toContain('/purchase/recent?');
-    expect(urls.at(-1)).toContain('search=chiken');
-    expect(urls.at(-1)).toContain('limit=200');
+    // The debounced server search fires with the typo (server returns
+    // nothing for it), then the fallback refetches WITHOUT a search
+    // term so the shared Fuse ranking can find the intended row.
+    await waitFor(() => {
+      const urls = axios.get.mock.calls.slice(callsBefore).map(([url]) => String(url));
+      const searchIdx = urls.findIndex((u) => u.includes('search=chiken'));
+      expect(searchIdx).toBeGreaterThan(-1);
+      expect(urls.slice(searchIdx + 1).some((u) => !u.includes('search='))).toBe(true);
+    });
     expect(visibleItems()).toEqual(['CHICKEN']);
   });
 
-  it('matches by category, then by raw and formatted date', async () => {
+  it('matches by category, then by date', async () => {
     const user = userEvent.setup({ delay: null });
     render(<RecentHistoryCard mode="purchase" items={[]} />);
     await screen.findByText('2026-12-01');
@@ -83,10 +112,6 @@ describe('RecentHistoryCard fuzzy search (shared itemSearch helper)', () => {
     await user.clear(input);
     await user.type(input, '2026-12-02');
     await waitFor(() => expect(visibleItems()).toEqual(['RICE']));
-
-    await user.clear(input);
-    await user.type(input, '01-12-2026');
-    await waitFor(() => expect(visibleItems()).toEqual(['CHICKEN']));
   });
 
   it('clear (×) button empties the search and restores the full ordered history', async () => {
@@ -112,7 +137,7 @@ describe('RecentHistoryCard fuzzy search (shared itemSearch helper)', () => {
     expect(await screen.findByText('No matching entries found')).toBeInTheDocument();
   });
 
-  it('dispatch mode: fuzzy item search and campus/date other-field search', async () => {
+  it('dispatch mode: fuzzy item search, category and date search', async () => {
     const user = userEvent.setup({ delay: null });
     render(<RecentHistoryCard mode="dispatch" items={[]} />);
     await screen.findByText('2026-12-03');
@@ -123,7 +148,7 @@ describe('RecentHistoryCard fuzzy search (shared itemSearch helper)', () => {
     await waitFor(() => expect(visibleItems()).toEqual(['CHICKEN']));
 
     await user.clear(input);
-    await user.type(input, 'schools');
+    await user.type(input, 'meat');
     await waitFor(() => expect(visibleItems()).toEqual(['CHICKEN']));
 
     await user.clear(input);
