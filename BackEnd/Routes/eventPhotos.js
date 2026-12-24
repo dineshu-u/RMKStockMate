@@ -18,6 +18,9 @@ const {
   sanitizeDescription,
   validateAlbumDate,
   sniffImageMime,
+  isCompressibleImageMime,
+  withWebpExtension,
+  compressImageFile,
 } = require('../utils/eventPhotos');
 
 const router = express.Router();
@@ -248,6 +251,41 @@ async function verifyImageFiles(files) {
   return true;
 }
 
+// Compress JPEG/PNG/WEBP uploads to WebP (<=1600px, EXIF auto-oriented)
+// before their rows are inserted, updating each multer file object in
+// place (filename -> .webp, mimetype -> image/webp, size -> compressed
+// bytes) so insertUploadedPhotos stores the compressed metadata. GIFs
+// are left untouched so animations stay intact. On failure the partial
+// output is removed and the error propagates; the caller deletes every
+// uploaded file (originals of not-yet-converted files, .webp outputs of
+// already-converted ones) via removeFiles.
+async function compressUploadedFiles(files) {
+  for (const file of files || []) {
+    if (!isCompressibleImageMime(file.mimetype)) continue; // GIF: untouched
+    const sourcePath = file.path || path.join(UPLOAD_DIR, path.basename(file.filename || ''));
+    const newFilename = withWebpExtension(file.filename || path.basename(sourcePath));
+    const destPath = path.join(UPLOAD_DIR, newFilename);
+    let result;
+    try {
+      result = await compressImageFile(sourcePath, destPath);
+    } catch (err) {
+      if (destPath !== sourcePath) {
+        await fs.promises.unlink(destPath).catch(() => {});
+      }
+      if (!err.statusCode) err.statusCode = 400;
+      throw err;
+    }
+    if (destPath !== sourcePath) {
+      await fs.promises.unlink(sourcePath).catch(() => {});
+    }
+    file.filename = newFilename;
+    file.path = destPath;
+    file.mimetype = 'image/webp';
+    file.size = result.size;
+  }
+  return files;
+}
+
 // Insert one event_photos row per uploaded file (event_id XOR album_id)
 // and return the serialized rows in upload order.
 async function insertUploadedPhotos(files, { eventId = null, albumId = null, caption, uploadedBy, req }) {
@@ -341,6 +379,16 @@ router.post('/:eventId/photos', async (req, res, next) => {
     if (!(await verifyImageFiles(files))) {
       await removeFiles(files);
       return res.status(400).json({ message: 'Uploaded file is not a valid image. Only JPEG, PNG, GIF and WEBP photos are allowed.' });
+    }
+
+    try {
+      await compressUploadedFiles(files);
+    } catch (compressErr) {
+      await removeFiles(files);
+      console.error('Error compressing event photo:', compressErr);
+      return res.status(compressErr.statusCode || 400).json({
+        message: compressErr.statusCode === 500 ? 'Failed to upload photo.' : compressErr.message || 'Photo could not be processed. The image may be corrupt or unsupported.',
+      });
     }
 
     const serialized = await insertUploadedPhotos(files, {
@@ -543,6 +591,15 @@ albumsRouter.post('/:albumId/photos', async (req, res, next) => {
       await removeFiles(files);
       return res.status(400).json({ message: 'Uploaded file is not a valid image. Only JPEG, PNG, GIF and WEBP photos are allowed.' });
     }
+    try {
+      await compressUploadedFiles(files);
+    } catch (compressErr) {
+      await removeFiles(files);
+      console.error('Error compressing album photo:', compressErr);
+      return res.status(compressErr.statusCode || 400).json({
+        message: compressErr.statusCode === 500 ? 'Failed to upload photo.' : compressErr.message || 'Photo could not be processed. The image may be corrupt or unsupported.',
+      });
+    }
     const serialized = await insertUploadedPhotos(files, {
       albumId: req.albumId,
       caption: sanitizeCaption(req.body?.caption),
@@ -586,3 +643,5 @@ module.exports.ensurePhotoAlbumsTable = ensurePhotoAlbumsTable;
 module.exports.ensurePhotoTables = ensurePhotoTables;
 module.exports.serializePhoto = serializePhoto;
 module.exports.serializeAlbum = serializeAlbum;
+module.exports.compressUploadedFiles = compressUploadedFiles;
+module.exports.verifyImageFiles = verifyImageFiles;

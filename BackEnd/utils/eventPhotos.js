@@ -1,11 +1,29 @@
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
-// Event photo uploads: shared limits + pure helpers used by
-// Routes/eventPhotos.js (kept dependency-free so they are unit-testable
-// without a database or multer, like the other utils).
+// Event photo uploads: shared limits + helpers used by
+// Routes/eventPhotos.js. The pure helpers stay unit-testable without a
+// database or multer; image compression uses sharp when installed and
+// degrades to a clean error (never a crash on require) when it is not.
 
-const MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per photo
+let sharp = null;
+try {
+  sharp = require('sharp');
+} catch {
+  sharp = null;
+}
+
+const MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per photo (input limit)
 const MAX_PHOTOS_PER_UPLOAD = 10;
+
+// Compressed output: downscale to fit inside 1600x1600 and re-encode as
+// WebP q75 so phone/desktop photos take ~90% less disk / Drive backup.
+const MAX_IMAGE_WIDTH = 1600;
+const MAX_IMAGE_HEIGHT = 1600;
+const WEBP_QUALITY = 75;
+// GIF is excluded so animated GIFs are stored untouched.
+const COMPRESSIBLE_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 const ALLOWED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
@@ -24,6 +42,105 @@ function normalizeMimeType(mimeType) {
 
 function isAllowedImageMime(mimeType) {
   return ALLOWED_IMAGE_MIME_TYPES.includes(normalizeMimeType(mimeType));
+}
+
+// JPEG/PNG/WEBP are re-encoded to WebP; GIF (incl. animation) is left alone.
+function isCompressibleImageMime(mimeType) {
+  return COMPRESSIBLE_IMAGE_MIME_TYPES.includes(normalizeMimeType(mimeType));
+}
+
+function shouldCompressImage(mimeType) {
+  return isCompressibleImageMime(mimeType);
+}
+
+function withWebpExtension(filename) {
+  const name = String(filename || 'photo');
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? `${name.slice(0, dot)}.webp` : `${name}.webp`;
+}
+
+function imageProcessingError(message, { statusCode = 400, code, cause } = {}) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  if (code) err.code = code;
+  if (cause) err.cause = cause;
+  return err;
+}
+
+function createWebpPipeline(input) {
+  if (!sharp) {
+    throw imageProcessingError('Image compression is unavailable on the server.', {
+      statusCode: 500,
+      code: 'SHARP_UNAVAILABLE',
+    });
+  }
+  return sharp(input)
+    .rotate() // auto-orient from EXIF so portrait phone photos are never sideways
+    .resize({ width: MAX_IMAGE_WIDTH, height: MAX_IMAGE_HEIGHT, fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: WEBP_QUALITY });
+}
+
+// Compress an in-memory image to WebP. Resolves { buffer, size, width,
+// height, format, mime_type } for the compressed bytes; rejects with a
+// 400 image-processing error for corrupt/unsupported input.
+async function compressImageBuffer(buffer) {
+  if (!Buffer.isBuffer(buffer) || !buffer.length) {
+    throw imageProcessingError('Photo could not be processed. The image may be corrupt or unsupported.', {
+      code: 'IMAGE_PROCESSING_FAILED',
+    });
+  }
+  try {
+    const { data, info } = await createWebpPipeline(buffer).toBuffer({ resolveWithObject: true });
+    return {
+      buffer: data,
+      size: data.length,
+      width: info.width,
+      height: info.height,
+      format: info.format,
+      mime_type: 'image/webp',
+      mimeType: 'image/webp',
+    };
+  } catch (err) {
+    if (err && err.statusCode) throw err;
+    throw imageProcessingError('Photo could not be processed. The image may be corrupt or unsupported.', {
+      code: 'IMAGE_PROCESSING_FAILED',
+      cause: err,
+    });
+  }
+}
+
+// Compress a file on disk to WebP at outputPath (defaults to in-place).
+// Writes via a temp file in the same directory then renames, so a failure
+// never leaves a partial output/temp file behind and an in-place WebP
+// input is never truncated mid-conversion. Resolves the output metadata
+// ({ path, filename, size, width, height, format, mime_type }).
+async function compressImageFile(inputPath, outputPath) {
+  const output = outputPath || inputPath;
+  const tmpPath = `${output}.tmp-${crypto.randomBytes(6).toString('hex')}`;
+  try {
+    const inputBuffer = await fs.promises.readFile(inputPath);
+    const result = await compressImageBuffer(inputBuffer);
+    await fs.promises.mkdir(path.dirname(path.resolve(output)), { recursive: true });
+    await fs.promises.writeFile(tmpPath, result.buffer);
+    await fs.promises.rename(tmpPath, output);
+    return {
+      path: output,
+      filename: path.basename(output),
+      size: result.size,
+      width: result.width,
+      height: result.height,
+      format: result.format,
+      mime_type: 'image/webp',
+      mimeType: 'image/webp',
+    };
+  } catch (err) {
+    // Clean up any leftover temp file; a distinct output that failed
+    // before the rename is removed too (input is left for the caller's
+    // rollback, which owns deleting the uploaded files).
+    await fs.promises.unlink(tmpPath).catch(() => {});
+    if (output !== inputPath) await fs.promises.unlink(output).catch(() => {});
+    throw err;
+  }
 }
 
 function parsePositiveIntId(value) {
@@ -121,10 +238,19 @@ function sniffImageMime(buffer) {
 module.exports = {
   MAX_PHOTO_SIZE_BYTES,
   MAX_PHOTOS_PER_UPLOAD,
+  MAX_IMAGE_WIDTH,
+  MAX_IMAGE_HEIGHT,
+  WEBP_QUALITY,
+  COMPRESSIBLE_IMAGE_MIME_TYPES,
   ALLOWED_IMAGE_MIME_TYPES,
   MIME_TO_EXTENSION,
   normalizeMimeType,
   isAllowedImageMime,
+  isCompressibleImageMime,
+  shouldCompressImage,
+  withWebpExtension,
+  compressImageBuffer,
+  compressImageFile,
   parsePositiveIntId,
   sanitizeCaption,
   sanitizeOriginalName,
