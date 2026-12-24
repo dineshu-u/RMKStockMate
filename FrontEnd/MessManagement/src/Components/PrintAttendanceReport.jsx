@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useEffect, useRef } from 'react';
 import ReactToPrint from 'react-to-print';
 import styled from 'styled-components';
@@ -15,7 +16,7 @@ import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import Logo from '../assets/Logo.png';
 
-const API_URL = `${import.meta.env.VITE_RMK_MESS_URL}/attendance`;
+const API_URL = `${API_BASE_URL}/attendance`;
 
 const Test = styled.div`
   display: flex;

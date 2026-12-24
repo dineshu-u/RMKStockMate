@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
@@ -46,7 +47,7 @@ import {
   eventSectionTypeForKey,
 } from '../utils/eventMenuSections';
 
-const API_URL = import.meta.env.VITE_RMK_MESS_URL;
+const API_URL = API_BASE_URL;
 
 const Form = styled.form`
   display: flex;

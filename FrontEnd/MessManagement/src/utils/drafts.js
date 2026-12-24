@@ -1,6 +1,7 @@
+import { API_BASE_URL } from './apiBase';
 import { authFetchHeaders } from './auth';
 
-const API_BASE = import.meta.env.VITE_RMK_MESS_URL;
+const API_BASE = API_BASE_URL;
 
 export function getCurrentUserKey() {
   return (

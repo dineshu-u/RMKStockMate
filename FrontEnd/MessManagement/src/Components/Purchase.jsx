@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import styled from 'styled-components';
 import { DemoContainer } from '@mui/x-date-pickers/internals/demo';
@@ -340,7 +341,7 @@ const Purchase = () => {
     const fetchItems = async () => {
       try {
         console.log("Fetching items...");
-        const response = await axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/purchase/getItems`);
+        const response = await axios.get(`${API_BASE_URL}/purchase/getItems`);
         console.log("Items fetched:", response.data);
         setItems(response.data);
       } catch (error) {
@@ -453,7 +454,7 @@ const Purchase = () => {
     try {
       setLoading(true);
       console.log("Submitting data...", { date: formattedDate, arr: formattedRowsData });
-      const response = await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/purchase/add`, {
+      const response = await axios.post(`${API_BASE_URL}/purchase/add`, {
         date: formattedDate,
         arr: formattedRowsData
       });

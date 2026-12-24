@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useEffect } from 'react';
 import styled from 'styled-components';
 import Logo from '../assets/Logo.png';
@@ -154,7 +155,7 @@ export const CategoryComparison = React.forwardRef(({ fromDate, toDate, fromDate
     }
 
     setLoading(true);
-    axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/categorycomparison/category-report`, { params })
+    axios.get(`${API_BASE_URL}/categorycomparison/category-report`, { params })
       .then(res => {
         const resp = res.data;
         if (resp && resp.type === 'periods') {

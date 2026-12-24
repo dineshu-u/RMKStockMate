@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import axios from 'axios';
 import Swal from 'sweetalert2';
@@ -7,7 +8,7 @@ import AppDatePicker from './AppDatePicker';
 import { notifyStockUpdated } from '../utils/liveStock';
 import { itemFilterOptions, searchItems } from '../utils/itemSearch';
 
-const API_BASE = import.meta.env.VITE_RMK_MESS_URL;
+const API_BASE = API_BASE_URL;
 
 export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, onChanged }) {
   const isPurchase = mode === 'purchase';

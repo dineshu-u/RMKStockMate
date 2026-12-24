@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -128,7 +129,7 @@ const EventList = () => {
   };
 
   useEffect(() => {
-    axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/event/events`)
+    axios.get(`${API_BASE_URL}/event/events`)
       .then(response => {
         setEvents(response.data);
       })

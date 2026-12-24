@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
@@ -180,7 +181,7 @@ function SavedEmailPicker({
     try {
       // Same shared saved-emails table for normal and Residential mail:
       // always show every saved email equally (no category prioritisation).
-      const url = `${import.meta.env.VITE_RMK_MESS_URL}/emails`;
+      const url = `${API_BASE_URL}/emails`;
       const res = await axios.get(url);
       const list = Array.isArray(res.data) ? res.data : res.data?.emails || res.data?.data || [];
       setSavedEmails(Array.isArray(list) ? list : []);
@@ -244,7 +245,7 @@ function SavedEmailPicker({
     if (!EMAIL_RE.test(email) || isSavingEmail) return;
     setIsSavingEmail(true);
     try {
-      const res = await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/emails`, {
+      const res = await axios.post(`${API_BASE_URL}/emails`, {
         email,
         label: newEmailLabel.trim(),
         category: scopeCategory,
@@ -274,7 +275,7 @@ function SavedEmailPicker({
     const display = entry.label ? `${entry.label} (${entry.email})` : entry.email;
     if (!window.confirm(`Remove saved email "${display}"?`)) return;
     try {
-      await axios.delete(`${import.meta.env.VITE_RMK_MESS_URL}/emails/${entry.id}`);
+      await axios.delete(`${API_BASE_URL}/emails/${entry.id}`);
       setSavedEmails((prev) => prev.filter((saved) => saved.id !== entry.id));
       toast.success('Saved email removed.');
     } catch (error) {

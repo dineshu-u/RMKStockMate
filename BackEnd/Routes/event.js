@@ -77,7 +77,7 @@ router.post('/addevent', (req, res) => {
 });
 
 router.get('/events', (req, res) => {
-  const sqlSelect = "SELECT id, event_name, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, meal_details FROM events";
+  const sqlSelect = "SELECT id, event_name, institution, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, meal_details FROM events";
   
   db.query(sqlSelect, (err, result) => {
     if (err) {

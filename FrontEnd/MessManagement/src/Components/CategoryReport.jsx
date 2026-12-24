@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React from 'react';
 import axios from 'axios';
 import { useState, useEffect } from 'react';
@@ -126,7 +127,7 @@ export const CategoryReport = React.forwardRef(({ fromDate, toDate }, ref) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/category/report`, {
+    axios.get(`${API_BASE_URL}/category/report`, {
       params: {
         fdate: fromDate,
         tdate: toDate

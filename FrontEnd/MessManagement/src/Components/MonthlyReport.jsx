@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useEffect, useState, useRef } from 'react';
 import styled, { createGlobalStyle } from 'styled-components';
 import Axios from 'axios';
@@ -226,7 +227,7 @@ export const MonthlyReport = React.forwardRef(({ fromDate, toDate }, ref) => {
   const pageRef = useRef(null);
 
   useEffect(() => {
-    Axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/monthly/report`, {
+    Axios.get(`${API_BASE_URL}/monthly/report`, {
       params: {
         fdate: fromDate,
         tdate: toDate

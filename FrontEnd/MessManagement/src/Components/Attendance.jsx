@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useEffect, useMemo } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
@@ -9,7 +10,7 @@ import { HashLoader } from 'react-spinners';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
-const API_URL = `${import.meta.env.VITE_RMK_MESS_URL}/attendance`;
+const API_URL = `${API_BASE_URL}/attendance`;
 
 const Container = styled.div`
   max-width: 1250px;

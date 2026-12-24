@@ -35,6 +35,16 @@ export default function AppDatePicker({
         label={label}
         slotProps={{
           ...slotProps,
+          // Calendar popper/dialog must render above custom modals
+          // (e.g. the Gallery New Album modal at z-index 1200).
+          popper: {
+            ...(slotProps.popper || {}),
+            sx: { ...(slotProps.popper?.sx || {}), zIndex: 10000 },
+          },
+          dialog: {
+            ...(slotProps.dialog || {}),
+            sx: { ...(slotProps.dialog?.sx || {}), zIndex: 10000 },
+          },
           actionBar: {
             actions: ['today', 'clear'],
             ...(slotProps.actionBar || {}),

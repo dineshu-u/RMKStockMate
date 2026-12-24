@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { BrowserRouter as Router, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Route, Routes, Navigate, useLocation } from 'react-router-dom';
 import LoginPage from './Components/LoginPage'
 import Layout from "./Components/Layout";
 import Dispatch from "./Components/Dispatch";
@@ -14,6 +14,7 @@ import PrintComparisonReport from "./Components/PrintComparisonReport.jsx";
 import AddEvent from "./Components/AddEvent.jsx";
 import EventList from "./Components/EventList.jsx";
 import EventDetail from "./Components/EventDetail.jsx";
+import EventPhotosPage from "./Components/EventPhotosPage.jsx";
 import DashBoard from "./Components/Dashboard.jsx";
 import SignupPage from "./Components/SignUp.jsx";
 import PrintCategoryComparison from "./Components/PrintCategoryComparison.jsx";
@@ -58,6 +59,8 @@ function App() {
             <Route path="event/edit/:id" element={<AddEvent />} />
             <Route path="eventlist" element={<EventList />} />
             <Route path="eventlist/:eventId" element={<EventDetail/>} /> 
+            <Route path="gallery" element={<EventPhotosPage/>} />
+            <Route path="event-photos" element={<Navigate to="/dashboard/gallery" replace />} />
             <Route path="vendors" element={<VendorList/>}/>
             <Route path="attendance" element={<Attendance />} />
             <Route path="attendance-report" element={<PrintAttendanceReport />} />

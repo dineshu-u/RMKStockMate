@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useEffect } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
@@ -127,7 +128,7 @@ const AddItems = () => {
   useEffect(() => {
     const fetchItems = async () => {
       try {
-        const response = await axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/addItems/getCategory`);
+        const response = await axios.get(`${API_BASE_URL}/addItems/getCategory`);
         setItems(response.data);
       } catch (error) {
         console.error("Error fetching items:", error);
@@ -136,7 +137,7 @@ const AddItems = () => {
 
     const fetchItemsAvail = async () => {
       try {
-        const response = await axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/addItems/getItemCategory`);
+        const response = await axios.get(`${API_BASE_URL}/addItems/getItemCategory`);
         setItemsAvail(response.data);
       } catch (error) {
         console.error("Error fetching items:", error);
@@ -169,7 +170,7 @@ const AddItems = () => {
     }
 
     try {
-      await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/addItems/insert`, { itemName, category });
+      await axios.post(`${API_BASE_URL}/addItems/insert`, { itemName, category });
       toast.success("Item added successfully");
       
       setItemName("");

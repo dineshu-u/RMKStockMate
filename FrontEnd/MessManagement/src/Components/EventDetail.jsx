@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ToastContainer, toast } from 'react-toastify';
@@ -622,7 +623,7 @@ const EventDetail = () => {
   useEffect(() => {
     if (eventId) {
       axios
-        .get(`${import.meta.env.VITE_RMK_MESS_URL}/event/eventdetail`, {
+        .get(`${API_BASE_URL}/event/eventdetail`, {
           params: { eventId },
         })
         .then((response) => {
@@ -671,7 +672,7 @@ const EventDetail = () => {
     }
     setSendingEmail(true);
     try {
-      await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/event/send-report`, {
+      await axios.post(`${API_BASE_URL}/event/send-report`, {
         eventId,
         recipientEmail: email,
         subject: emailSubject.trim(),
@@ -689,7 +690,7 @@ const EventDetail = () => {
   const handleDeleteEvent = async () => {
     setDeletingEvent(true);
     try {
-      await axios.delete(`${import.meta.env.VITE_RMK_MESS_URL}/event/${eventId}`);
+      await axios.delete(`${API_BASE_URL}/event/${eventId}`);
       toast.success(`Event "${event.event_name}" deleted.`);
       setDeleteModalOpen(false);
       navigate('/dashboard/eventlist');

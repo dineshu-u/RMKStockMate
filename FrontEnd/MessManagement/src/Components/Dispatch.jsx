@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { DemoContainer } from '@mui/x-date-pickers/internals/demo';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
@@ -430,7 +431,7 @@ function Dispatch() {
   
     try {
       setLoading(true);
-      const response = await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/dispatch/updateDispatch`, { ItemArray: arr });
+      const response = await axios.post(`${API_BASE_URL}/dispatch/updateDispatch`, { ItemArray: arr });
       toast.success("Items updated successfully");
       notifyStockUpdated();
       setHistoryRefreshKey((k) => k + 1);
@@ -450,7 +451,7 @@ function Dispatch() {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const response = await axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/dispatch/retrieve`);
+        const response = await axios.get(`${API_BASE_URL}/dispatch/retrieve`);
         setItems(response.data);
       } catch (error) {
         console.error("Error fetching data:", error);
@@ -512,7 +513,7 @@ function Dispatch() {
 
   const fetchTotalForItem = async (itemName) => {
     try {
-      const response = await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/dispatch/getQuantity`, {
+      const response = await axios.post(`${API_BASE_URL}/dispatch/getQuantity`, {
         itemName: itemName,
       });
       return parseFloat(response.data.quantity || 0); 

@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { ToastContainer, toast } from 'react-toastify';
@@ -268,7 +269,7 @@ const VendorList = () => {
   });
 
   useEffect(() => {
-    axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/event/vendors`)
+    axios.get(`${API_BASE_URL}/event/vendors`)
       .then(response => {
         setVendors(response.data);
       })
@@ -313,7 +314,7 @@ const VendorList = () => {
     });
 
   const deleteVendor = (id) => {
-    axios.delete(`${import.meta.env.VITE_RMK_MESS_URL}/event/vendors/${id}`)
+    axios.delete(`${API_BASE_URL}/event/vendors/${id}`)
       .then(() => {
         setVendors(vendors.filter(vendor => vendor.id !== id));
       })
@@ -338,7 +339,7 @@ const VendorList = () => {
   const handleUpdateVendor = (e) => {
     e.preventDefault();
     if (validityError) return; // invalid validity can never be submitted
-    axios.put(`${import.meta.env.VITE_RMK_MESS_URL}/event/vendors/${currentVendor.id}`, currentVendor)
+    axios.put(`${API_BASE_URL}/event/vendors/${currentVendor.id}`, currentVendor)
       .then(() => {
         setVendors(vendors.map(vendor =>
           vendor.id === currentVendor.id ? currentVendor : vendor
@@ -377,7 +378,7 @@ const VendorList = () => {
   const handleAddVendor = (e) => {
     e.preventDefault();
     if (validityError) return; // invalid validity can never be submitted
-    axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/event/vendors`, currentVendor)
+    axios.post(`${API_BASE_URL}/event/vendors`, currentVendor)
       .then(response => {
         setVendors([...vendors, { ...currentVendor, id: response.data.id }]);
         setIsAddModalOpen(false);
@@ -419,7 +420,7 @@ const VendorList = () => {
     }
     setSendingEmail(true);
     try {
-      await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/event/vendors/send-report`, {
+      await axios.post(`${API_BASE_URL}/event/vendors/send-report`, {
         recipientEmail: email,
         subject: emailSubject.trim(),
         message: emailMessage.trim(),

@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactToPrint from 'react-to-print';
 import './Dashboard.css';
@@ -344,7 +345,7 @@ function DashBoard() {
 
 
     const fetchDashboardData = useCallback(async () => {
-        const baseUrl = import.meta.env.VITE_RMK_MESS_URL;
+        const baseUrl = API_BASE_URL;
         const load = (path, setData, errorLabel = 'Error fetching line chart data:') =>
             fetch(`${baseUrl}${path}`, { headers: authFetchHeaders() })
                 .then(response => {
@@ -440,7 +441,7 @@ function DashBoard() {
             const endpoint = isWeeklyEmail
                 ? '/graph/send-weekly-expense-email'
                 : '/graph/send-all-expenses-email';
-            await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}${endpoint}`, {
+            await axios.post(`${API_BASE_URL}${endpoint}`, {
                 recipientEmail: email,
                 subject: emailSubject.trim(),
                 message: emailMessage.trim(),

@@ -1,0 +1,588 @@
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const multer = require('multer');
+const db = require('../db');
+const {
+  MAX_PHOTO_SIZE_BYTES,
+  MAX_PHOTOS_PER_UPLOAD,
+  normalizeMimeType,
+  isAllowedImageMime,
+  parsePositiveIntId,
+  sanitizeCaption,
+  sanitizeOriginalName,
+  sanitizeUploadedBy,
+  generatePhotoFilename,
+  generateAlbumPhotoFilename,
+  sanitizeAlbumTitle,
+  sanitizeDescription,
+  validateAlbumDate,
+  sniffImageMime,
+} = require('../utils/eventPhotos');
+
+const router = express.Router();
+
+// Image bytes live here and are served statically from server.js at
+// /uploads/event-photos/<filename>. The directory is created on startup
+// and is git-ignored (runtime uploads, not source).
+const UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'event-photos');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+// Auto-create the tables (same pattern as saved_emails / meal_types) so
+// the gallery works even before migrations 011/012 are run. Existing
+// event_photos installs additionally get the 012 widening applied here:
+// album_id added (indexed) and event_id made nullable, checked via
+// information_schema so restarts are no-ops.
+let eventPhotosTablePromise = null;
+function ensureEventPhotosTable() {
+  if (!eventPhotosTablePromise) {
+    eventPhotosTablePromise = (async () => {
+      await db.promise().query(
+        `CREATE TABLE IF NOT EXISTS event_photos (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          event_id INT NULL,
+          album_id INT NULL,
+          filename VARCHAR(255) NOT NULL,
+          original_name VARCHAR(255) NOT NULL,
+          mime_type VARCHAR(100) NOT NULL,
+          file_size INT NOT NULL,
+          caption VARCHAR(255) NULL,
+          uploaded_by VARCHAR(100) NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_event_photos_event (event_id),
+          INDEX idx_event_photos_album (album_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+      );
+      const [columns] = await db.promise().query(
+        `SELECT COLUMN_NAME, IS_NULLABLE FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'event_photos'`
+      );
+      const byName = new Map(columns.map((c) => [c.COLUMN_NAME, c]));
+      if (!byName.has('album_id')) {
+        await db.promise().query(
+          'ALTER TABLE event_photos ADD COLUMN album_id INT NULL, ADD INDEX idx_event_photos_album (album_id)'
+        );
+      } else {
+        const [indexes] = await db.promise().query(
+          `SELECT INDEX_NAME FROM information_schema.STATISTICS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'event_photos' AND INDEX_NAME = 'idx_event_photos_album'`
+        );
+        if (!indexes.length) {
+          await db.promise().query('ALTER TABLE event_photos ADD INDEX idx_event_photos_album (album_id)');
+        }
+      }
+      const eventIdColumn = byName.get('event_id');
+      if (eventIdColumn && eventIdColumn.IS_NULLABLE === 'NO') {
+        await db.promise().query('ALTER TABLE event_photos MODIFY COLUMN event_id INT NULL');
+      }
+    })()
+      .then(() => undefined)
+      .catch((err) => {
+        // Reset the memo so the next request retries instead of caching failure.
+        eventPhotosTablePromise = null;
+        throw err;
+      });
+  }
+  return eventPhotosTablePromise;
+}
+
+let photoAlbumsTablePromise = null;
+function ensurePhotoAlbumsTable() {
+  if (!photoAlbumsTablePromise) {
+    photoAlbumsTablePromise = db
+      .promise()
+      .query(
+        `CREATE TABLE IF NOT EXISTS photo_albums (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          title VARCHAR(150) NOT NULL,
+          album_date DATE NULL,
+          description VARCHAR(255) NULL,
+          created_by VARCHAR(100) NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+      )
+      .then(() => undefined)
+      .catch((err) => {
+        photoAlbumsTablePromise = null;
+        throw err;
+      });
+  }
+  return photoAlbumsTablePromise;
+}
+
+function ensurePhotoTables() {
+  return Promise.all([ensureEventPhotosTable(), ensurePhotoAlbumsTable()]);
+}
+
+ensurePhotoTables().catch((err) =>
+  console.error('[eventPhotos] Could not create photo tables on startup:', err.message)
+);
+
+const storage = multer.diskStorage({
+  destination: UPLOAD_DIR,
+  filename: (req, file, cb) => {
+    if (req.params.albumId) {
+      return cb(null, generateAlbumPhotoFilename(req.params.albumId, file.mimetype));
+    }
+    return cb(null, generatePhotoFilename(req.params.eventId, file.mimetype));
+  },
+});
+
+function imageFileFilter(req, file, cb) {
+  if (!isAllowedImageMime(file.mimetype)) {
+    const err = new Error('Only image files (JPEG, PNG, GIF, WEBP) are allowed.');
+    err.statusCode = 400;
+    return cb(err);
+  }
+  return cb(null, true);
+}
+
+const upload = multer({
+  storage,
+  fileFilter: imageFileFilter,
+  limits: { fileSize: MAX_PHOTO_SIZE_BYTES, files: MAX_PHOTOS_PER_UPLOAD },
+}).fields([
+  { name: 'photo', maxCount: MAX_PHOTOS_PER_UPLOAD },
+  { name: 'photos', maxCount: MAX_PHOTOS_PER_UPLOAD },
+  { name: 'file', maxCount: MAX_PHOTOS_PER_UPLOAD },
+]);
+
+function handleUpload(req, res, next) {
+  upload(req, res, (err) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({
+          message: `Photo is too large. Maximum size is ${Math.round(MAX_PHOTO_SIZE_BYTES / (1024 * 1024))} MB per photo.`,
+        });
+      }
+      if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
+        return res.status(400).json({ message: `Too many photos. Upload at most ${MAX_PHOTOS_PER_UPLOAD} at a time.` });
+      }
+      return res.status(400).json({ message: err.message });
+    }
+    return res.status(err.statusCode || 400).json({ message: err.message || 'Invalid photo upload.' });
+  });
+}
+
+function uploadedFiles(req) {
+  if (!req.files) return [];
+  if (Array.isArray(req.files)) return req.files;
+  return Object.values(req.files).flat();
+}
+
+async function removeFiles(files) {
+  await Promise.allSettled(
+    (files || []).map((f) => fs.promises.unlink(path.join(UPLOAD_DIR, path.basename(f.filename || f.path || ''))))
+  );
+}
+
+// Relative url works from any host once prefixed with the API base;
+// absoluteUrl is built from the request Host header, so a phone on the
+// same Wi-Fi (e.g. http://192.168.x.x:3002) gets a LAN URL automatically.
+function serializePhoto(row, req) {
+  const url = `/uploads/event-photos/${row.filename}`;
+  const host = req && typeof req.get === 'function' ? req.get('host') : null;
+  return {
+    ...row,
+    url,
+    absoluteUrl: host ? `${req.protocol}://${host}${url}` : url,
+  };
+}
+
+async function requireEvent(req, res) {
+  const eventId = parsePositiveIntId(req.params.eventId);
+  if (!eventId) {
+    res.status(400).json({ message: 'Valid event id is required.' });
+    return null;
+  }
+  const [rows] = await db.promise().query('SELECT id FROM events WHERE id = ?', [eventId]);
+  if (!rows.length) {
+    res.status(404).json({ message: 'Event not found.' });
+    return null;
+  }
+  return eventId;
+}
+
+// Magic-byte check: the declared mime type alone is spoofable, so verify
+// each saved file really is the image type it claims to be.
+async function sniffSavedFile(filePath) {
+  const handle = await fs.promises.open(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(12);
+    const { bytesRead } = await handle.read(buf, 0, 12, 0);
+    return sniffImageMime(buf.subarray(0, bytesRead));
+  } finally {
+    await handle.close();
+  }
+}
+
+const PHOTO_COLUMNS =
+  'id, event_id, album_id, filename, original_name, mime_type, file_size, caption, uploaded_by, created_at';
+
+async function requireAlbum(req, res) {
+  const albumId = parsePositiveIntId(req.params.albumId);
+  if (!albumId) {
+    res.status(400).json({ message: 'Valid album id is required.' });
+    return null;
+  }
+  const [rows] = await db.promise().query('SELECT id FROM photo_albums WHERE id = ?', [albumId]);
+  if (!rows.length) {
+    res.status(404).json({ message: 'Album not found.' });
+    return null;
+  }
+  return albumId;
+}
+
+async function unlinkPhotoFile(filename) {
+  if (!filename) return;
+  await fs.promises.unlink(path.join(UPLOAD_DIR, path.basename(filename))).catch(() => {});
+}
+
+// True when every saved file really is the image type it declares.
+async function verifyImageFiles(files) {
+  for (const file of files) {
+    const sniffed = await sniffSavedFile(file.path).catch(() => null);
+    if (!sniffed || sniffed !== normalizeMimeType(file.mimetype)) return false;
+  }
+  return true;
+}
+
+// Insert one event_photos row per uploaded file (event_id XOR album_id)
+// and return the serialized rows in upload order.
+async function insertUploadedPhotos(files, { eventId = null, albumId = null, caption, uploadedBy, req }) {
+  const ids = [];
+  for (const file of files) {
+    const [result] = await db.promise().query(
+      'INSERT INTO event_photos (event_id, album_id, filename, original_name, mime_type, file_size, caption, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        eventId,
+        albumId,
+        file.filename,
+        sanitizeOriginalName(file.originalname),
+        normalizeMimeType(file.mimetype),
+        file.size,
+        caption,
+        uploadedBy,
+      ]
+    );
+    ids.push(result.insertId);
+  }
+  if (!ids.length) return [];
+  const [rows] = await db
+    .promise()
+    .query(`SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE id IN (?) ORDER BY id ASC`, [ids]);
+  return rows.map((row) => serializePhoto(row, req));
+}
+
+const ALBUM_SELECT = `
+  SELECT a.id, a.title, DATE_FORMAT(a.album_date, '%Y-%m-%d') AS album_date,
+         a.description, a.created_by, a.created_at,
+         (SELECT COUNT(*) FROM event_photos p WHERE p.album_id = a.id) AS photo_count,
+         (SELECT p.filename FROM event_photos p WHERE p.album_id = a.id ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS cover_filename
+  FROM photo_albums a`;
+
+function serializeAlbum(row, req) {
+  const { cover_filename: coverFilename, ...rest } = row;
+  const url = coverFilename ? `/uploads/event-photos/${coverFilename}` : null;
+  const host = req && typeof req.get === 'function' ? req.get('host') : null;
+  return {
+    ...rest,
+    photo_count: Number(row.photo_count || 0),
+    cover_photo_url: url,
+    cover_photo_absolute_url: url && host ? `${req.protocol}://${host}${url}` : url,
+  };
+}
+
+async function fetchAlbumById(albumId, req) {
+  const [rows] = await db.promise().query(`${ALBUM_SELECT} WHERE a.id = ?`, [albumId]);
+  return rows.length ? serializeAlbum(rows[0], req) : null;
+}
+
+// GET /event/:eventId/photos
+router.get('/:eventId/photos', async (req, res) => {
+  try {
+    const eventId = await requireEvent(req, res);
+    if (!eventId) return;
+    await ensureEventPhotosTable();
+    const [rows] = await db
+      .promise()
+      .query(
+        `SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE event_id = ? ORDER BY created_at DESC, id DESC`,
+        [eventId]
+      );
+    return res.status(200).json(rows.map((row) => serializePhoto(row, req)));
+  } catch (err) {
+    console.error('Error fetching event photos:', err);
+    return res.status(500).json({ message: 'Failed to fetch event photos.' });
+  }
+});
+
+// POST /event/:eventId/photos — multipart form data: photo(s) + optional caption.
+router.post('/:eventId/photos', async (req, res, next) => {
+  // Validate the event before multer writes anything to disk.
+  try {
+    const eventId = await requireEvent(req, res);
+    if (!eventId) return;
+    req.eventId = eventId;
+  } catch (err) {
+    console.error('Error checking event for photo upload:', err);
+    return res.status(500).json({ message: 'Failed to upload photo.' });
+  }
+  return handleUpload(req, res, next);
+}, async (req, res) => {
+  const files = uploadedFiles(req);
+  try {
+    if (!files.length) {
+      return res.status(400).json({ message: 'No photo file provided. Attach at least one image.' });
+    }
+    await ensureEventPhotosTable();
+
+    if (!(await verifyImageFiles(files))) {
+      await removeFiles(files);
+      return res.status(400).json({ message: 'Uploaded file is not a valid image. Only JPEG, PNG, GIF and WEBP photos are allowed.' });
+    }
+
+    const serialized = await insertUploadedPhotos(files, {
+      eventId: req.eventId,
+      caption: sanitizeCaption(req.body?.caption),
+      uploadedBy: sanitizeUploadedBy(req.user?.uname ?? req.user?.id),
+      req,
+    });
+    return res.status(201).json({ message: 'Photo(s) uploaded successfully.', photos: serialized, photo: serialized[0] || null });
+  } catch (err) {
+    await removeFiles(files);
+    console.error('Error uploading event photo:', err);
+    return res.status(500).json({ message: 'Failed to upload photo.' });
+  }
+});
+
+// PUT /event/:eventId/photos/:photoId — update the caption.
+router.put('/:eventId/photos/:photoId', async (req, res) => {
+  try {
+    const eventId = await requireEvent(req, res);
+    if (!eventId) return;
+    const photoId = parsePositiveIntId(req.params.photoId);
+    if (!photoId) return res.status(400).json({ message: 'Valid photo id is required.' });
+    await ensureEventPhotosTable();
+    const caption = sanitizeCaption(req.body?.caption);
+    const [result] = await db
+      .promise()
+      .query('UPDATE event_photos SET caption = ? WHERE id = ? AND event_id = ?', [caption, photoId, eventId]);
+    if (!result.affectedRows) return res.status(404).json({ message: 'Photo not found.' });
+    const [rows] = await db
+      .promise()
+      .query(`SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE id = ?`, [photoId]);
+    return res.status(200).json({ message: 'Photo caption updated.', photo: rows[0] ? serializePhoto(rows[0], req) : null });
+  } catch (err) {
+    console.error('Error updating event photo caption:', err);
+    return res.status(500).json({ message: 'Failed to update photo caption.' });
+  }
+});
+
+// DELETE /event/:eventId/photos/:photoId
+router.delete('/:eventId/photos/:photoId', async (req, res) => {
+  try {
+    const eventId = await requireEvent(req, res);
+    if (!eventId) return;
+    const photoId = parsePositiveIntId(req.params.photoId);
+    if (!photoId) return res.status(400).json({ message: 'Valid photo id is required.' });
+    await ensureEventPhotosTable();
+    const [rows] = await db
+      .promise()
+      .query('SELECT id, filename FROM event_photos WHERE id = ? AND event_id = ?', [photoId, eventId]);
+    if (!rows.length) return res.status(404).json({ message: 'Photo not found.' });
+    await db.promise().query('DELETE FROM event_photos WHERE id = ? AND event_id = ?', [photoId, eventId]);
+    // Best-effort file cleanup; a missing file must not fail the request.
+    await unlinkPhotoFile(rows[0].filename);
+    return res.status(200).json({ message: 'Photo deleted successfully.' });
+  } catch (err) {
+    console.error('Error deleting event photo:', err);
+    return res.status(500).json({ message: 'Failed to delete photo.' });
+  }
+});
+
+// ---------------------------------------------------------------------
+// Standalone photo albums. Mounted at BOTH /event/albums and /albums in
+// server.js (paths below are relative to either mount), so staff can
+// create any-named albums and upload photos without an Event Menu record.
+// Photos still live in event_photos (album_id set, event_id NULL) and in
+// the same uploads/event-photos directory, with the same validation.
+// ---------------------------------------------------------------------
+const albumsRouter = express.Router();
+
+function parseAlbumPayload(body, { partial = false } = {}) {
+  const has = (key) => Object.prototype.hasOwnProperty.call(body || {}, key);
+  const fields = {};
+  if (!partial || has('title')) {
+    const title = sanitizeAlbumTitle(body?.title);
+    if (!title) return { error: 'Album title is required.' };
+    fields.title = title;
+  }
+  if (!partial || has('album_date')) {
+    const albumDate = validateAlbumDate(body?.album_date);
+    if (albumDate === undefined) return { error: 'Album date must be a valid date (YYYY-MM-DD).' };
+    fields.album_date = albumDate;
+  }
+  if (!partial || has('description')) {
+    fields.description = sanitizeDescription(body?.description);
+  }
+  if (partial && !Object.keys(fields).length) return { error: 'Nothing to update.' };
+  return { fields };
+}
+
+// GET /albums — all albums, newest first, with photo_count + cover.
+albumsRouter.get('/', async (req, res) => {
+  try {
+    await ensurePhotoTables();
+    const [rows] = await db.promise().query(`${ALBUM_SELECT} ORDER BY a.created_at DESC, a.id DESC`);
+    return res.status(200).json(rows.map((row) => serializeAlbum(row, req)));
+  } catch (err) {
+    console.error('Error fetching photo albums:', err);
+    return res.status(500).json({ message: 'Failed to fetch photo albums.' });
+  }
+});
+
+// POST /albums — create an album.
+albumsRouter.post('/', async (req, res) => {
+  try {
+    await ensurePhotoTables();
+    const parsed = parseAlbumPayload(req.body || {});
+    if (parsed.error) return res.status(400).json({ message: parsed.error });
+    const createdBy = sanitizeUploadedBy(req.user?.uname ?? req.user?.id);
+    const [result] = await db.promise().query(
+      'INSERT INTO photo_albums (title, album_date, description, created_by) VALUES (?, ?, ?, ?)',
+      [parsed.fields.title, parsed.fields.album_date, parsed.fields.description, createdBy]
+    );
+    const album = await fetchAlbumById(result.insertId, req);
+    return res.status(201).json({ message: 'Album created successfully.', album });
+  } catch (err) {
+    console.error('Error creating photo album:', err);
+    return res.status(500).json({ message: 'Failed to create album.' });
+  }
+});
+
+// PUT /albums/:albumId — rename/update an album (partial).
+albumsRouter.put('/:albumId', async (req, res) => {
+  try {
+    await ensurePhotoTables();
+    const albumId = await requireAlbum(req, res);
+    if (!albumId) return;
+    const parsed = parseAlbumPayload(req.body || {}, { partial: true });
+    if (parsed.error) return res.status(400).json({ message: parsed.error });
+    const assignments = Object.keys(parsed.fields).map((key) => `${key} = ?`).join(', ');
+    await db
+      .promise()
+      .query(`UPDATE photo_albums SET ${assignments} WHERE id = ?`, [...Object.values(parsed.fields), albumId]);
+    const album = await fetchAlbumById(albumId, req);
+    return res.status(200).json({ message: 'Album updated successfully.', album });
+  } catch (err) {
+    console.error('Error updating photo album:', err);
+    return res.status(500).json({ message: 'Failed to update album.' });
+  }
+});
+
+// DELETE /albums/:albumId — album + its photo rows + their files.
+albumsRouter.delete('/:albumId', async (req, res) => {
+  try {
+    await ensurePhotoTables();
+    const albumId = await requireAlbum(req, res);
+    if (!albumId) return;
+    const [rows] = await db
+      .promise()
+      .query('SELECT filename FROM event_photos WHERE album_id = ?', [albumId]);
+    await db.promise().query('DELETE FROM event_photos WHERE album_id = ?', [albumId]);
+    await db.promise().query('DELETE FROM photo_albums WHERE id = ?', [albumId]);
+    await Promise.allSettled(rows.map((row) => unlinkPhotoFile(row.filename)));
+    return res.status(200).json({ message: 'Album deleted successfully.' });
+  } catch (err) {
+    console.error('Error deleting photo album:', err);
+    return res.status(500).json({ message: 'Failed to delete album.' });
+  }
+});
+
+// GET /albums/:albumId/photos
+albumsRouter.get('/:albumId/photos', async (req, res) => {
+  try {
+    await ensurePhotoTables();
+    const albumId = await requireAlbum(req, res);
+    if (!albumId) return;
+    const [rows] = await db
+      .promise()
+      .query(
+        `SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE album_id = ? ORDER BY created_at DESC, id DESC`,
+        [albumId]
+      );
+    return res.status(200).json(rows.map((row) => serializePhoto(row, req)));
+  } catch (err) {
+    console.error('Error fetching album photos:', err);
+    return res.status(500).json({ message: 'Failed to fetch album photos.' });
+  }
+});
+
+// POST /albums/:albumId/photos — multipart photo(s) + optional caption.
+albumsRouter.post('/:albumId/photos', async (req, res, next) => {
+  // Validate the album before multer writes anything to disk.
+  try {
+    await ensurePhotoTables();
+    const albumId = await requireAlbum(req, res);
+    if (!albumId) return;
+    req.albumId = albumId;
+  } catch (err) {
+    console.error('Error checking album for photo upload:', err);
+    return res.status(500).json({ message: 'Failed to upload photo.' });
+  }
+  return handleUpload(req, res, next);
+}, async (req, res) => {
+  const files = uploadedFiles(req);
+  try {
+    if (!files.length) {
+      return res.status(400).json({ message: 'No photo file provided. Attach at least one image.' });
+    }
+    if (!(await verifyImageFiles(files))) {
+      await removeFiles(files);
+      return res.status(400).json({ message: 'Uploaded file is not a valid image. Only JPEG, PNG, GIF and WEBP photos are allowed.' });
+    }
+    const serialized = await insertUploadedPhotos(files, {
+      albumId: req.albumId,
+      caption: sanitizeCaption(req.body?.caption),
+      uploadedBy: sanitizeUploadedBy(req.user?.uname ?? req.user?.id),
+      req,
+    });
+    return res.status(201).json({ message: 'Photo(s) uploaded successfully.', photos: serialized, photo: serialized[0] || null });
+  } catch (err) {
+    await removeFiles(files);
+    console.error('Error uploading album photo:', err);
+    return res.status(500).json({ message: 'Failed to upload photo.' });
+  }
+});
+
+// DELETE /albums/:albumId/photos/:photoId
+albumsRouter.delete('/:albumId/photos/:photoId', async (req, res) => {
+  try {
+    await ensurePhotoTables();
+    const albumId = await requireAlbum(req, res);
+    if (!albumId) return;
+    const photoId = parsePositiveIntId(req.params.photoId);
+    if (!photoId) return res.status(400).json({ message: 'Valid photo id is required.' });
+    const [rows] = await db
+      .promise()
+      .query('SELECT id, filename FROM event_photos WHERE id = ? AND album_id = ?', [photoId, albumId]);
+    if (!rows.length) return res.status(404).json({ message: 'Photo not found.' });
+    await db.promise().query('DELETE FROM event_photos WHERE id = ? AND album_id = ?', [photoId, albumId]);
+    await unlinkPhotoFile(rows[0].filename);
+    return res.status(200).json({ message: 'Photo deleted successfully.' });
+  } catch (err) {
+    console.error('Error deleting album photo:', err);
+    return res.status(500).json({ message: 'Failed to delete photo.' });
+  }
+});
+
+module.exports = router;
+module.exports.albumsRouter = albumsRouter;
+module.exports.UPLOAD_DIR = UPLOAD_DIR;
+module.exports.ensureEventPhotosTable = ensureEventPhotosTable;
+module.exports.ensurePhotoAlbumsTable = ensurePhotoAlbumsTable;
+module.exports.ensurePhotoTables = ensurePhotoTables;
+module.exports.serializePhoto = serializePhoto;
+module.exports.serializeAlbum = serializeAlbum;

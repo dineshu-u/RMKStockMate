@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
@@ -636,7 +637,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
 
   // Load master catalog on mount
   useEffect(() => {
-    axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/item/getItems`)
+    axios.get(`${API_BASE_URL}/item/getItems`)
       .then(response => {
         const list = Array.isArray(response.data) ? response.data : [];
         setItemsList(list);
@@ -702,7 +703,7 @@ export const ItemReport = forwardRef(({ fromDate, toDate, fromDate1, toDate1, fr
       daily: useDaily ? 'true' : 'false'
     };
 
-    axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/item/report`, { params })
+    axios.get(`${API_BASE_URL}/item/report`, { params })
       .then(response => {
         const resp = response.data;
         if (resp && resp.type === 'comparison' && Array.isArray(resp.items)) {

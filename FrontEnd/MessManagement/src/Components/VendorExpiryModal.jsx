@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
@@ -174,7 +175,7 @@ function VendorExpiryModal() {
     }
 
     axios
-      .get(`${import.meta.env.VITE_RMK_MESS_URL}/event/vendors/expiring?days=3`)
+      .get(`${API_BASE_URL}/event/vendors/expiring?days=3`)
       .then((res) => {
         if (cancelled) return;
         const list = Array.isArray(res.data)

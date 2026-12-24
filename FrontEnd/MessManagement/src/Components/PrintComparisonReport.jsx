@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useRef, useState } from 'react';
 import ReactToPrint from 'react-to-print';
 import styled from 'styled-components';
@@ -338,7 +339,7 @@ const PrintComparisonReport = () => {
         residentialOnly
       };
 
-      await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/comparison/send-report`, params);
+      await axios.post(`${API_BASE_URL}/comparison/send-report`, params);
       toast.success(`Report sent successfully to ${recipientEmail}`);
       setIsSendModalOpen(false);
       setRecipientEmail('');

@@ -1,0 +1,483 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import axios from 'axios';
+import styled from 'styled-components';
+import { toast } from 'react-toastify';
+import { FaCamera, FaTimes, FaTrash, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
+import { API_BASE_URL, resolveAssetUrl } from '../utils/apiBase';
+
+// Photo gallery for one event OR one standalone album, shown on the
+// dedicated Gallery page (EventPhotosPage.jsx). Photos are served by the
+// backend from /uploads/event-photos/<filename>; resolveAssetUrl prefixes
+// them with the LAN-aware API base so they also load from phones.
+
+const MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024; // mirrors BackEnd/utils/eventPhotos.js
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
+
+const GallerySection = styled.section`
+  margin-top: 24px;
+  background: #ffffff;
+  border: 1px solid #e1e8ed;
+  border-radius: 12px;
+  padding: 20px 22px;
+`;
+
+const GalleryHeader = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+`;
+
+const GalleryTitle = styled.h3`
+  margin: 0;
+  color: #164863;
+  font-size: 1.05rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+`;
+
+const UploadControls = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+`;
+
+const CaptionInput = styled.input`
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  min-width: 180px;
+  box-sizing: border-box;
+
+  &:focus {
+    outline: none;
+    border-color: #164863;
+  }
+`;
+
+const UploadButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background-color: #164863;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 16px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background-color: #0d3449;
+  }
+
+  &:disabled {
+    background-color: #94a3b8;
+    cursor: not-allowed;
+  }
+`;
+
+const PhotoGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+`;
+
+const PhotoCard = styled.figure`
+  margin: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f8fafc;
+`;
+
+const PhotoThumb = styled.img`
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+  display: block;
+  cursor: pointer;
+  background: #e2e8f0;
+`;
+
+const PhotoCaption = styled.figcaption`
+  padding: 6px 8px;
+  font-size: 0.8rem;
+  color: #334155;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+`;
+
+const PhotoMeta = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 8px 8px;
+  font-size: 0.75rem;
+  color: #64748b;
+`;
+
+const DeletePhotoButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: none;
+  border: none;
+  color: #b91c1c;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+
+  &:hover:not(:disabled) {
+    color: #7f1d1d;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+`;
+
+const EmptyText = styled.p`
+  margin: 0;
+  color: #64748b;
+  font-size: 0.9rem;
+`;
+
+const LightboxOverlay = styled.div`
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  z-index: 1500;
+  padding: 20px;
+  box-sizing: border-box;
+`;
+
+const LightboxImage = styled.img`
+  max-width: 100%;
+  max-height: 78vh;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #ffffff;
+`;
+
+const LightboxCaption = styled.div`
+  color: #ffffff;
+  font-size: 0.95rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 720px;
+`;
+
+const LightboxNavButton = styled.button`
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: ${(props) => (props.$side === 'left' ? '14px' : 'auto')};
+  right: ${(props) => (props.$side === 'right' ? '14px' : 'auto')};
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.25);
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+`;
+
+const LightboxCounter = styled.div`
+  color: #cbd5e1;
+  font-size: 0.85rem;
+`;
+
+const LightboxClose = styled.button`
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 8px;
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.25);
+  }
+`;
+
+function photoSrc(photo) {
+  return resolveAssetUrl(photo?.url || photo?.absoluteUrl || '');
+}
+
+function EventPhotos({ eventId, albumId }) {
+  const [photos, setPhotos] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [caption, setCaption] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [selectedIndex, setSelectedIndex] = useState(null);
+  const fileInputRef = useRef(null);
+
+  const isAlbum = albumId !== undefined && albumId !== null && albumId !== '';
+  const baseEndpoint = isAlbum
+    ? `${API_BASE_URL}/event/albums/${albumId}`
+    : `${API_BASE_URL}/event/${eventId}`;
+  const selectedPhoto = selectedIndex !== null ? photos[selectedIndex] || null : null;
+
+  const fetchPhotos = useCallback(async () => {
+    if (!eventId && !albumId) return;
+    setLoading(true);
+    try {
+      const res = await axios.get(`${baseEndpoint}/photos`);
+      const list = Array.isArray(res.data)
+        ? res.data
+        : Array.isArray(res.data?.photos)
+          ? res.data.photos
+          : [];
+      setPhotos(list);
+      setLoadError('');
+    } catch (error) {
+      console.error('Error fetching photos:', error);
+      setLoadError('Could not load photos. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, [baseEndpoint, eventId, albumId]);
+
+  useEffect(() => {
+    fetchPhotos();
+  }, [fetchPhotos]);
+
+  const showPrevious = useCallback(() => {
+    setSelectedIndex((prev) =>
+      prev === null || photos.length === 0 ? prev : (prev - 1 + photos.length) % photos.length
+    );
+  }, [photos.length]);
+
+  const showNext = useCallback(() => {
+    setSelectedIndex((prev) =>
+      prev === null || photos.length === 0 ? prev : (prev + 1) % photos.length
+    );
+  }, [photos.length]);
+
+  useEffect(() => {
+    if (selectedIndex === null) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setSelectedIndex(null);
+      else if (e.key === 'ArrowLeft') showPrevious();
+      else if (e.key === 'ArrowRight') showNext();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedIndex, showPrevious, showNext]);
+
+  const handleUpload = async (e) => {
+    e.preventDefault();
+    const files = Array.from(fileInputRef.current?.files || []);
+    if (!files.length) {
+      toast.error('Please choose at least one photo first.');
+      return;
+    }
+    const invalid = files.find((f) => !ALLOWED_IMAGE_TYPES.includes(String(f.type || '').toLowerCase()));
+    if (invalid) {
+      toast.error('Only image files (JPEG, PNG, GIF, WEBP) can be uploaded.');
+      return;
+    }
+    const oversized = files.find((f) => f.size > MAX_PHOTO_SIZE_BYTES);
+    if (oversized) {
+      toast.error('Each photo must be 10 MB or smaller.');
+      return;
+    }
+
+    const formData = new FormData();
+    files.forEach((file) => formData.append('photo', file));
+    if (caption.trim()) formData.append('caption', caption.trim());
+
+    setUploading(true);
+    try {
+      const res = await axios.post(`${baseEndpoint}/photos`, formData);
+      const uploaded = Array.isArray(res.data?.photos) ? res.data.photos : res.data?.photo ? [res.data.photo] : [];
+      setPhotos((prev) => [...uploaded, ...prev]);
+      setCaption('');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      toast.success(uploaded.length === 1 ? 'Photo uploaded successfully.' : `${uploaded.length} photos uploaded successfully.`);
+      // Re-fetch so order/metadata exactly match the server.
+      fetchPhotos();
+    } catch (error) {
+      console.error('Error uploading event photo:', error);
+      toast.error(error.response?.data?.message || 'Sorry, the photo could not be uploaded. Please try again.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDelete = async (photo) => {
+    const label = photo.caption || photo.original_name || 'this photo';
+    if (!window.confirm(`Delete photo "${label}"? This cannot be undone.`)) return;
+    setDeletingId(photo.id);
+    try {
+      await axios.delete(`${baseEndpoint}/photos/${photo.id}`);
+      const deletedIndex = photos.findIndex((p) => p.id === photo.id);
+      setPhotos((prev) => prev.filter((p) => p.id !== photo.id));
+      setSelectedIndex((prev) => {
+        if (prev === null || deletedIndex === -1) return prev;
+        if (deletedIndex === prev) return null;
+        return deletedIndex < prev ? prev - 1 : prev;
+      });
+      toast.success('Photo deleted successfully.');
+    } catch (error) {
+      console.error('Error deleting event photo:', error);
+      toast.error(error.response?.data?.message || 'Sorry, the photo could not be deleted. Please try again.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  if (!eventId && !albumId) return null;
+
+  return (
+    <GallerySection className="no-print">
+      <GalleryHeader>
+        <GalleryTitle>
+          <FaCamera /> Photos ({photos.length})
+        </GalleryTitle>
+        <UploadControls>
+          <form onSubmit={handleUpload} style={{ display: 'contents' }}>
+            <CaptionInput
+              type="text"
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              placeholder="Caption (optional)"
+              aria-label="Photo caption"
+              maxLength={255}
+              disabled={uploading}
+            />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              multiple
+              aria-label="Choose photos"
+              disabled={uploading}
+            />
+            <UploadButton type="submit" disabled={uploading}>
+              {uploading ? 'Uploading...' : 'Upload Photos'}
+            </UploadButton>
+          </form>
+        </UploadControls>
+      </GalleryHeader>
+
+      {loading ? (
+        <EmptyText>Loading photos...</EmptyText>
+      ) : loadError ? (
+        <EmptyText>
+          {loadError}{' '}
+          <button type="button" onClick={fetchPhotos} style={{ color: '#164863', fontWeight: 600, cursor: 'pointer', background: 'none', border: 'none', padding: 0 }}>
+            Retry
+          </button>
+        </EmptyText>
+      ) : photos.length === 0 ? (
+        <EmptyText>No photos uploaded yet.</EmptyText>
+      ) : (
+        <PhotoGrid>
+          {photos.map((photo, index) => (
+            <PhotoCard key={photo.id}>
+              <PhotoThumb
+                src={photoSrc(photo)}
+                alt={photo.caption || photo.original_name || 'Photo'}
+                loading="lazy"
+                onClick={() => setSelectedIndex(index)}
+              />
+              <PhotoCaption>{photo.caption || photo.original_name || ''}</PhotoCaption>
+              <PhotoMeta>
+                <span>{photo.original_name || ''}</span>
+                <DeletePhotoButton
+                  type="button"
+                  onClick={() => handleDelete(photo)}
+                  disabled={deletingId === photo.id}
+                  aria-label={`Delete photo ${photo.original_name || photo.id}`}
+                >
+                  <FaTrash /> {deletingId === photo.id ? 'Deleting...' : 'Delete'}
+                </DeletePhotoButton>
+              </PhotoMeta>
+            </PhotoCard>
+          ))}
+        </PhotoGrid>
+      )}
+
+      {selectedPhoto && (
+        <LightboxOverlay className="no-print" onClick={() => setSelectedIndex(null)} role="dialog" aria-modal="true">
+          <LightboxClose
+            type="button"
+            aria-label="Close photo viewer"
+            onClick={(e) => { e.stopPropagation(); setSelectedIndex(null); }}
+          >
+            <FaTimes />
+          </LightboxClose>
+          {photos.length > 1 && (
+            <>
+              <LightboxNavButton
+                type="button"
+                $side="left"
+                aria-label="Previous photo"
+                onClick={(e) => { e.stopPropagation(); showPrevious(); }}
+              >
+                <FaChevronLeft />
+              </LightboxNavButton>
+              <LightboxNavButton
+                type="button"
+                $side="right"
+                aria-label="Next photo"
+                onClick={(e) => { e.stopPropagation(); showNext(); }}
+              >
+                <FaChevronRight />
+              </LightboxNavButton>
+            </>
+          )}
+          <LightboxImage
+            src={photoSrc(selectedPhoto)}
+            alt={selectedPhoto.caption || selectedPhoto.original_name || 'Photo'}
+            onClick={(e) => e.stopPropagation()}
+          />
+          <LightboxCaption>{selectedPhoto.caption || selectedPhoto.original_name || ''}</LightboxCaption>
+          {photos.length > 1 && (
+            <LightboxCounter>{`Photo ${selectedIndex + 1} of ${photos.length}`}</LightboxCounter>
+          )}
+        </LightboxOverlay>
+      )}
+    </GallerySection>
+  );
+}
+
+export default EventPhotos;

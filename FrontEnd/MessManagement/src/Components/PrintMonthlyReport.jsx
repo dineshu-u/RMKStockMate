@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useRef, useState } from 'react';
 import ReactToPrint from 'react-to-print';
 import { useLocation } from 'react-router-dom';
@@ -354,7 +355,7 @@ const PrintMonthlyReport = () => {
         residentialOnly
       };
 
-      await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/monthly/send-report`, params);
+      await axios.post(`${API_BASE_URL}/monthly/send-report`, params);
       toast.success(`Report sent successfully to ${recipientEmail}`);
       setIsSendModalOpen(false);
       setRecipientEmail('');

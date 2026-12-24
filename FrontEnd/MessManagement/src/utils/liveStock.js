@@ -1,3 +1,4 @@
+import { API_BASE_URL } from './apiBase';
 import axios from 'axios';
 
 // Live available-stock sync shared by Purchase, Dispatch and
@@ -35,7 +36,7 @@ export function buildStockMap(payload) {
 
 export async function fetchLiveStockMap() {
   const response = await axios.get(
-    `${import.meta.env.VITE_RMK_MESS_URL}/stocks/availablestock`
+    `${API_BASE_URL}/stocks/availablestock`
   );
   return buildStockMap(response.data);
 }

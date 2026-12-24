@@ -17,6 +17,7 @@ const compareItem = require('./Routes/Comparison');
 const graphItem = require('./Routes/graph');
 const Itemwise = require('./Routes/ItemWise');
 const Event = require('./Routes/event');
+const eventPhotosRtr = require('./Routes/eventPhotos');
 const attendanceRtr = require('./Routes/Attendance');
 const eventItemsRtr = require('./Routes/eventItems');
 const draftsRtr = require('./Routes/drafts');
@@ -41,6 +42,12 @@ app.use('/category', requireAuth, categoryItem);
 app.use('/comparison', requireAuth, compareItem);
 app.use('/categorycomparison', requireAuth, categorycomp);
 app.use('/item', requireAuth, Itemwise);
+// Standalone photo albums (same router served under both prefixes).
+app.use('/event/albums', requireAuth, eventPhotosRtr.albumsRouter);
+app.use('/albums', requireAuth, eventPhotosRtr.albumsRouter);
+// Event photos (mounted on the same /event prefix, before the event
+// router; its /:eventId/photos paths do not collide with /addevent etc.).
+app.use('/event', requireAuth, eventPhotosRtr);
 app.use('/event', requireAuth, Event);
 app.use('/graph', requireAuth, graphItem);
 app.use('/attendance', requireAuth, attendanceRtr);
@@ -133,10 +140,16 @@ app.post('/signup', requireAuthIfAdminExists, (req, res) => {
 // check can start its own instance without disturbing a running dev server.
 const PORT = Number(process.env.PORT) || 3002;
 
-app.listen(PORT,()=>{
+// Bind on all interfaces (0.0.0.0) so the app and its photos are reachable
+// from phones on the same Wi-Fi/LAN, not just from this machine.
+app.listen(PORT, '0.0.0.0',()=>{
   console.log(`You r up on port ${PORT}!!!`);
 })
 
 const path = require('path');
+// Event photo files (public so <img> tags can load them without an
+// Authorization header; filenames are unguessable <event>_<ts>_<random>).
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads', (req, res) => res.status(404).json({ message: 'Photo not found.' }));
 app.use(express.static(path.join(__dirname, '../FrontEnd/MessManagement/dist')));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, '../FrontEnd/MessManagement/dist/index.html')));

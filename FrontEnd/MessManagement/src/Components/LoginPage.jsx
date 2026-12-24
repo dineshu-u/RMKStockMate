@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState } from 'react';
 import styled from 'styled-components';
 import logo from '../assets/Logo.png';
@@ -93,7 +94,7 @@ function LoginPage() {
     e.preventDefault();
 
     try {
-      const response = await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/login`, { username, password });
+      const response = await axios.post(`${API_BASE_URL}/login`, { username, password });
       console.log(response.data);
       if (response.data.token) {
         setAuthToken(response.data.token);

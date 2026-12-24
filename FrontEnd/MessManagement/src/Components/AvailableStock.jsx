@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useState, useEffect } from 'react';
 import styled from 'styled-components';
 import Axios from 'axios';
@@ -100,7 +101,7 @@ function AvailableStock() {
   const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
-    Axios.get(`${import.meta.env.VITE_RMK_MESS_URL}/stocks/availablestock`)
+    Axios.get(`${API_BASE_URL}/stocks/availablestock`)
       .then(res => {
         setCurr(res.data.data); 
         setFilteredCurr(res.data.data); 

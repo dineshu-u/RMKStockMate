@@ -9,7 +9,7 @@ import add from '../assets/add.png';
 import menu from '../assets/menu.png';
 import view from '../assets/view.png';
 import dashboard from '../assets/dashboard.png';
-import { FaUserCheck, FaClipboardList, FaStore } from 'react-icons/fa';
+import { FaUserCheck, FaClipboardList, FaStore, FaCamera } from 'react-icons/fa';
 const SidebarContainer = styled.div`
   background-color: white;
   /* Sticky below the navbar: stays put while the main page scrolls as the
@@ -168,6 +168,12 @@ const SideBar = () => {
           <Link to="eventlist">
             <img src={view} alt="View Event menu" />
             View Event menu
+          </Link>
+        </SidebarItem>
+        <SidebarItem className={isActive('/dashboard/gallery')}>
+          <Link to="/dashboard/gallery">
+            <FaCamera size={30} color="currentColor" />
+            Gallery
           </Link>
         </SidebarItem>
         <SidebarItem className={isActive('/dashboard/vendors')}>

@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../utils/apiBase';
 import React, { useEffect, useRef, useState } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
@@ -475,7 +476,7 @@ function AgentDrawer() {
         .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
         .slice(-8)
         .map((m) => ({ role: m.role, content: m.content }));
-      const res = await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/ai/agent`, {
+      const res = await axios.post(`${API_BASE_URL}/ai/agent`, {
         messages: slidingWindow,
       });
       const data = res.data || {};
@@ -509,7 +510,7 @@ function AgentDrawer() {
     if (!pendingConfirmation || isConfirming) return;
     setIsConfirming(true);
     try {
-      const res = await axios.post(`${import.meta.env.VITE_RMK_MESS_URL}/ai/confirm`, {
+      const res = await axios.post(`${API_BASE_URL}/ai/confirm`, {
         actionId: pendingConfirmation.actionId,
         approved: true,
       });
@@ -534,7 +535,7 @@ function AgentDrawer() {
     appendAssistant("Okay, I won't send that email.");
     if (actionId) {
       axios
-        .post(`${import.meta.env.VITE_RMK_MESS_URL}/ai/confirm`, { actionId, approved: false })
+        .post(`${API_BASE_URL}/ai/confirm`, { actionId, approved: false })
         .catch(() => {});
     }
   };
