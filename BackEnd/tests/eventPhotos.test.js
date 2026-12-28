@@ -22,6 +22,8 @@ const {
   sanitizeDescription,
   validateAlbumDate,
   sniffImageMime,
+  MAX_EMAIL_ATTACHMENTS_BYTES,
+  cleanAttachmentFilename,
   isCompressibleImageMime,
   shouldCompressImage,
   withWebpExtension,
@@ -43,6 +45,30 @@ test('no per-request photo count limit remains (multer accepts any number)', () 
   assert.doesNotMatch(routeSrc, /MAX_PHOTOS_PER_UPLOAD|LIMIT_FILE_COUNT/);
   assert.match(routeSrc, /limits: \{ fileSize: MAX_PHOTO_SIZE_BYTES \}/);
   assert.match(routeSrc, /\.fields\(\[\{ name: 'photo' \}, \{ name: 'photos' \}, \{ name: 'file' \}\]\)/);
+});
+
+test('email attachment cap is 20 MB and cleanAttachmentFilename is safe + de-duplicated', () => {
+  assert.equal(MAX_EMAIL_ATTACHMENTS_BYTES, 20 * 1024 * 1024);
+
+  const used = new Set();
+  assert.equal(cleanAttachmentFilename('Annual Day.jpg', used), 'Annual Day.jpg');
+  assert.equal(cleanAttachmentFilename('Annual Day.jpg', used), 'Annual Day_2.jpg');
+  assert.equal(cleanAttachmentFilename('../../etc/passwd.png', used), 'passwd.png');
+  assert.equal(cleanAttachmentFilename('', used), 'photo.jpg');
+  assert.equal(cleanAttachmentFilename('no-extension', used), 'no-extension');
+});
+
+test('POST /event-photos/send-email endpoint is wired with guards (source)', () => {
+  const routeSrc = fs.readFileSync(path.join(__dirname, '..', 'Routes', 'eventPhotos.js'), 'utf8');
+  assert.match(routeSrc, /sendEmailRouter\.post\('\/send-email'/);
+  assert.match(routeSrc, /require\('\.\.\/utils\/email'\)/);
+  assert.match(routeSrc, /WHERE id IN \(\?\) AND deleted_at IS NULL/);
+  assert.match(routeSrc, /path\.basename\(String\(row\.filename/);
+  assert.match(routeSrc, /Selected photos are too large for email \(over 20 MB\)\. Please send fewer photos at once\./);
+  assert.match(routeSrc, /MAX_EMAIL_ATTACHMENTS_BYTES/);
+
+  const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.match(serverSrc, /app\.use\('\/event-photos', requireAuth, eventPhotosRtr\.sendEmailRouter\)/);
 });
 
 test('isAllowedImageMime accepts the image types and normalizes image/jpg', () => {

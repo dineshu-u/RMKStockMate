@@ -54,6 +54,8 @@ app.use('/albums', requireAuth, eventPhotosRtr.albumsRouter);
 // router; its /:eventId/photos paths do not collide with /addevent etc.).
 app.use('/event', requireAuth, eventPhotosRtr);
 app.use('/event', requireAuth, Event);
+// Email selected gallery photos as attachments (POST /event-photos/send-email).
+app.use('/event-photos', requireAuth, eventPhotosRtr.sendEmailRouter);
 app.use('/graph', requireAuth, graphItem);
 app.use('/attendance', requireAuth, attendanceRtr);
 app.use('/eventItems', requireAuth, eventItemsRtr);

@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import styled from 'styled-components';
 import dayjs from 'dayjs';
 import Swal from 'sweetalert2';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import { FaCamera, FaSearch, FaPlus, FaArrowLeft, FaEdit, FaTrash } from 'react-icons/fa';
+import { FaCamera, FaSearch, FaPlus, FaArrowLeft, FaEdit, FaEnvelope, FaTrash } from 'react-icons/fa';
 import { API_BASE_URL, resolveAssetUrl } from '../utils/apiBase';
 import { uploadPhotosInBatches } from '../utils/photoUpload';
 import AppDatePicker from './AppDatePicker';
@@ -293,11 +293,13 @@ const AlbumActionButton = styled.button`
   font-weight: 600;
   font-size: 0.92rem;
   cursor: pointer;
-  background-color: ${(props) => (props.$danger ? '#dc2626' : '#d97706')};
+  background-color: ${(props) =>
+    props.$send ? '#16a34a' : props.$danger ? '#dc2626' : '#d97706'};
   color: #ffffff;
 
   &:hover:not(:disabled) {
-    background-color: ${(props) => (props.$danger ? '#b91c1c' : '#b45309')};
+    background-color: ${(props) =>
+      props.$send ? '#15803d' : props.$danger ? '#b91c1c' : '#b45309'};
   }
 
   &:disabled {
@@ -566,6 +568,10 @@ function EventPhotosPage() {
   const [savingAlbum, setSavingAlbum] = useState(false);
   const [albumUploadStatus, setAlbumUploadStatus] = useState('');
   const [deletingAlbum, setDeletingAlbum] = useState(false);
+  // Number of photos currently selected in the open album gallery; drives
+  // the "Send Photos (N)" button in the album header row.
+  const [selectedPhotoCount, setSelectedPhotoCount] = useState(0);
+  const eventPhotosRef = useRef(null);
 
   const fetchAlbums = useCallback(async () => {
     setLoadingAlbums(true);
@@ -672,6 +678,12 @@ function EventPhotosPage() {
     setFormDate(rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? dayjs(rawDate) : null);
     setFormDescription(selectedAlbum.description || '');
     setAlbumModalOpen(true);
+  };
+
+  // Open the photo email modal inside the album gallery for the currently
+  // selected photos (triggered from the header's "Send Photos (N)" button).
+  const handleSendSelectedPhotos = () => {
+    eventPhotosRef.current?.openEmailModal();
   };
 
   const closeAlbumModal = () => {
@@ -803,6 +815,17 @@ function EventPhotosPage() {
             <AlbumActionButton type="button" onClick={openRenameAlbumModal} disabled={deletingAlbum}>
               <FaEdit /> Rename Album
             </AlbumActionButton>
+            {selectedPhotoCount > 0 && (
+              <AlbumActionButton
+                type="button"
+                $send
+                onClick={handleSendSelectedPhotos}
+                disabled={deletingAlbum}
+                aria-label={`Send ${selectedPhotoCount} selected photo${selectedPhotoCount === 1 ? '' : 's'} by email`}
+              >
+                <FaEnvelope /> Send Photos ({selectedPhotoCount})
+              </AlbumActionButton>
+            )}
             <AlbumActionButton type="button" $danger onClick={handleDeleteAlbum} disabled={deletingAlbum}>
               <FaTrash /> {deletingAlbum ? 'Deleting...' : 'Delete Album'}
             </AlbumActionButton>
@@ -816,7 +839,13 @@ function EventPhotosPage() {
             .join(' · ') || 'No date'}
         </AlbumMeta>
 
-        <EventPhotos key={selectedAlbum.id} albumId={selectedAlbum.id} />
+        <EventPhotos
+          key={selectedAlbum.id}
+          ref={eventPhotosRef}
+          albumId={selectedAlbum.id}
+          albumName={selectedAlbum.title}
+          onSelectionCountChange={setSelectedPhotoCount}
+        />
 
         {albumModalOpen && (
           <ModalOverlay onClick={closeAlbumModal}>

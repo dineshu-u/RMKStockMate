@@ -20,7 +20,10 @@ const {
   isCompressibleImageMime,
   withWebpExtension,
   compressImageFile,
+  MAX_EMAIL_ATTACHMENTS_BYTES,
+  cleanAttachmentFilename,
 } = require('../utils/eventPhotos');
+const { sendEmail } = require('../utils/email');
 const { softDeleteAlbum } = require('../utils/trash');
 
 const router = express.Router();
@@ -658,8 +661,104 @@ albumsRouter.delete('/:albumId/photos/:photoId', async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------------
+// POST /event-photos/send-email -- email selected photos as
+// attachments through the app's global SMTP config (utils/email.js,
+// with its IP/port retry fallback). Mounted at /event-photos in
+// server.js behind requireAuth. Body: { to, subject, message,
+// photoIds, albumName }. Total attachment size is capped at 20 MB
+// (comfortably under Gmail's 25 MB message limit) with a clear 400
+// when exceeded -- checked before anything is sent.
+// ---------------------------------------------------------------------
+const sendEmailRouter = express.Router();
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+sendEmailRouter.post('/send-email', async (req, res) => {
+  try {
+    const { to, subject, message, photoIds, albumName } = req.body || {};
+    const recipient = String(to || '').trim();
+    if (!EMAIL_RE.test(recipient)) {
+      return res.status(400).json({ message: 'Please enter a valid recipient email address.' });
+    }
+
+    const ids = [
+      ...new Set((Array.isArray(photoIds) ? photoIds : []).map(parsePositiveIntId).filter(Boolean)),
+    ];
+    if (!ids.length) {
+      return res.status(400).json({ message: 'Please select at least one photo to email.' });
+    }
+
+    await ensureEventPhotosTable();
+    const [rows] = await db
+      .promise()
+      .query(
+        'SELECT id, filename, original_name FROM event_photos WHERE id IN (?) AND deleted_at IS NULL',
+        [ids]
+      );
+    if (rows.length !== ids.length) {
+      return res.status(400).json({
+        message: 'Some of the selected photos are no longer available. Please refresh and try again.',
+      });
+    }
+
+    // Verify every file exists inside the uploads dir (basename +
+    // resolved-path containment, so a tampered filename can never
+    // traverse out), then sum the real on-disk sizes for the guard.
+    const uploadDirResolved = path.resolve(UPLOAD_DIR);
+    const usedNames = new Set();
+    const attachments = [];
+    let totalBytes = 0;
+    for (const row of rows) {
+      const resolved = path.resolve(uploadDirResolved, path.basename(String(row.filename || '')));
+      if (!resolved.startsWith(uploadDirResolved + path.sep)) {
+        return res.status(400).json({
+          message: 'Some of the selected photos are no longer available. Please refresh and try again.',
+        });
+      }
+      const stat = await fs.promises.stat(resolved).catch(() => null);
+      if (!stat || !stat.isFile()) {
+        return res.status(400).json({
+          message: 'Some of the selected photos are no longer available. Please refresh and try again.',
+        });
+      }
+      totalBytes += stat.size;
+      attachments.push({
+        filename: cleanAttachmentFilename(row.original_name || row.filename, usedNames),
+        path: resolved,
+      });
+    }
+
+    if (totalBytes > MAX_EMAIL_ATTACHMENTS_BYTES) {
+      return res.status(400).json({
+        message: 'Selected photos are too large for email (over 20 MB). Please send fewer photos at once.',
+      });
+    }
+
+    const albumLabel = String(albumName || '').trim();
+    const defaultSubject = albumLabel
+      ? `RMKStockMate - Event Photos: ${albumLabel}`
+      : 'RMKStockMate - Event Photos';
+    const defaultText = albumLabel
+      ? `Please find attached ${rows.length} photo${rows.length === 1 ? '' : 's'} from "${albumLabel}".`
+      : `Please find attached ${rows.length} photo${rows.length === 1 ? '' : 's'}.`;
+
+    await sendEmail({
+      to: recipient,
+      subject: String(subject || '').trim() || defaultSubject,
+      text: String(message || '').trim() || defaultText,
+      attachments,
+    });
+
+    return res.status(200).json({ message: `Photos sent successfully to ${recipient}` });
+  } catch (err) {
+    console.error('Error sending event photos by email:', err);
+    return res.status(500).json({ message: 'Failed to send photos. Please try again.' });
+  }
+});
+
 module.exports = router;
 module.exports.albumsRouter = albumsRouter;
+module.exports.sendEmailRouter = sendEmailRouter;
 module.exports.UPLOAD_DIR = UPLOAD_DIR;
 module.exports.ensureEventPhotosTable = ensureEventPhotosTable;
 module.exports.ensurePhotoAlbumsTable = ensurePhotoAlbumsTable;

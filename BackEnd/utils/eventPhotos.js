@@ -237,6 +237,32 @@ function sniffImageMime(buffer) {
   return null;
 }
 
+// Email attachments: keep the total comfortably under Gmail's 25 MB
+// message limit (headers/base64 overhead included).
+const MAX_EMAIL_ATTACHMENTS_BYTES = 20 * 1024 * 1024;
+
+// Clean, collision-free attachment filename for an emailed photo:
+// basename only (never a path), falling back to 'photo.jpg', with a
+// _2/_3 suffix inserted before the extension on duplicates. The
+// caller-owned `usedNames` set is updated in place.
+function cleanAttachmentFilename(originalName, usedNames = new Set()) {
+  let base = String(originalName || '').trim()
+    ? sanitizeOriginalName(originalName).replace(/[^\w.\- ]+/g, '').trim()
+    : '';
+  if (!base || base === '.' || base === '..') base = 'photo.jpg';
+  const dot = base.lastIndexOf('.');
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const ext = dot > 0 ? base.slice(dot) : '';
+  let candidate = base;
+  let counter = 2;
+  while (usedNames.has(candidate.toLowerCase())) {
+    candidate = `${stem}_${counter}${ext}`;
+    counter += 1;
+  }
+  usedNames.add(candidate.toLowerCase());
+  return candidate;
+}
+
 module.exports = {
   MAX_PHOTO_SIZE_BYTES,
   MAX_IMAGE_WIDTH,
@@ -262,4 +288,6 @@ module.exports = {
   sanitizeDescription,
   validateAlbumDate,
   sniffImageMime,
+  MAX_EMAIL_ATTACHMENTS_BYTES,
+  cleanAttachmentFilename,
 };
