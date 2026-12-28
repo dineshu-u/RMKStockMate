@@ -21,7 +21,7 @@ export const INSTITUTIONS = [
   'RMK Mat. School',
   'SDPC',
   'RMK School / Thiruverkadu',
-  'RMK Pathasala',
+  'RMK patashalla',
 ];
 
 // Default meal types (seed set of the meal_types table, migration 010).

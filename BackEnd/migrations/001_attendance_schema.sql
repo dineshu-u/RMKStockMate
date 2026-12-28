@@ -81,7 +81,7 @@ INSERT IGNORE INTO attendance_institutions (name) VALUES
   ('RMK Mat. School'),
   ('SDPC'),
   ('RMK School / Thiruverkadu'),
-  ('RMK Pathasala');
+  ('RMK patashalla');
 
 INSERT IGNORE INTO attendance_categories (name) VALUES
   ('Students'),

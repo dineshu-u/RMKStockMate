@@ -585,8 +585,10 @@ router.post('/send-report', async (req, res) => {
     }
     const filtered = filterConfig(config, instFilter, catFilter);
     // Residential mail: school institutions only (no other campuses).
+    // 'pathasala' is the pre-015 spelling, kept so the report still
+    // includes this institution on databases not yet migrated.
     const residentialFiltered = isResidential
-      ? (filtered || []).filter((inst) => /school|pathasala/i.test(inst.name || ''))
+      ? (filtered || []).filter((inst) => /school|patashalla|pathasala/i.test(inst.name || ''))
       : filtered;
 
     const instName = isId(instFilter) ? (config.find(i => i.id === instFilter)?.name || `Institution ${instFilter}`) : undefined;
