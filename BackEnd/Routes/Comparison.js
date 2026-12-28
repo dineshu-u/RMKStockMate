@@ -22,7 +22,7 @@ router.get('/report', async (req, res) => {
           COALESCE(SUM(CASE WHEN p.date BETWEEN ? AND ? THEN p.amount ELSE 0 END), 0) AS period2_amount,
           COALESCE(SUM(p.amount), 0) AS total_amount
         FROM purchase p
-        WHERE (p.date BETWEEN ? AND ?) OR (p.date BETWEEN ? AND ?)
+        WHERE ((p.date BETWEEN ? AND ?) OR (p.date BETWEEN ? AND ?)) AND p.deleted_at IS NULL
         GROUP BY p.category, p.item
         ORDER BY p.category, p.item;
       `;
@@ -75,7 +75,7 @@ router.get('/report', async (req, res) => {
         ${monthColumns.join(',\n')},
         COALESCE(SUM(p.amount), 0) AS total_amount
       FROM purchase p
-      WHERE p.date BETWEEN ? AND ?
+      WHERE p.date BETWEEN ? AND ? AND p.deleted_at IS NULL
       GROUP BY p.category, p.item
       ORDER BY p.category, p.item;
     `;
@@ -122,7 +122,7 @@ router.post('/send-report', async (req, res) => {
           COALESCE(SUM(CASE WHEN p.date BETWEEN ? AND ? THEN p.amount ELSE 0 END), 0) AS period2_amount,
           COALESCE(SUM(p.amount), 0) AS total_amount
         FROM purchase p
-        WHERE (p.date BETWEEN ? AND ?) OR (p.date BETWEEN ? AND ?)
+        WHERE ((p.date BETWEEN ? AND ?) OR (p.date BETWEEN ? AND ?)) AND p.deleted_at IS NULL
         GROUP BY p.category, p.item
         ORDER BY p.category, p.item;
       `;
@@ -177,7 +177,7 @@ router.post('/send-report', async (req, res) => {
           ${monthColumns.join(',\n')},
           COALESCE(SUM(p.amount), 0) AS total_amount
         FROM purchase p
-        WHERE p.date BETWEEN ? AND ?
+        WHERE p.date BETWEEN ? AND ? AND p.deleted_at IS NULL
         GROUP BY p.category, p.item
         ORDER BY p.category, p.item;
       `;

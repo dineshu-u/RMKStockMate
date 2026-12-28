@@ -26,7 +26,7 @@ router.get('/category-report', async (req, res) => {
           COALESCE(SUM(CASE WHEN p.date BETWEEN ? AND ? THEN p.amount ELSE 0 END), 0) AS period2_amount,
           COALESCE(SUM(CASE WHEN (p.date BETWEEN ? AND ?) OR (p.date BETWEEN ? AND ?) THEN p.amount ELSE 0 END), 0) AS total_amount
         FROM (SELECT DISTINCT category FROM category) c
-        LEFT JOIN purchase p ON c.category = p.category AND ((p.date BETWEEN ? AND ?) OR (p.date BETWEEN ? AND ?))
+        LEFT JOIN purchase p ON c.category = p.category AND ((p.date BETWEEN ? AND ?) OR (p.date BETWEEN ? AND ?)) AND p.deleted_at IS NULL
         GROUP BY c.category
         ORDER BY c.category;
       `;
@@ -75,7 +75,7 @@ router.get('/category-report', async (req, res) => {
         ${monthColumns.join(',\n')},
         COALESCE(SUM(p.amount), 0) AS total_amount
       FROM (SELECT DISTINCT category FROM category) c
-      LEFT JOIN purchase p ON c.category = p.category AND (p.date BETWEEN ? AND ?)
+      LEFT JOIN purchase p ON c.category = p.category AND (p.date BETWEEN ? AND ?) AND p.deleted_at IS NULL
       GROUP BY c.category
       ORDER BY c.category;
     `;
@@ -124,7 +124,7 @@ router.post('/send-report', async (req, res) => {
           COALESCE(SUM(CASE WHEN p.date BETWEEN ? AND ? THEN p.amount ELSE 0 END), 0) AS period2_amount,
           COALESCE(SUM(CASE WHEN (p.date BETWEEN ? AND ?) OR (p.date BETWEEN ? AND ?) THEN p.amount ELSE 0 END), 0) AS total_amount
         FROM (SELECT DISTINCT category FROM category) c
-        LEFT JOIN purchase p ON c.category = p.category AND ((p.date BETWEEN ? AND ?) OR (p.date BETWEEN ? AND ?))
+        LEFT JOIN purchase p ON c.category = p.category AND ((p.date BETWEEN ? AND ?) OR (p.date BETWEEN ? AND ?)) AND p.deleted_at IS NULL
         GROUP BY c.category
         ORDER BY c.category;
       `;
@@ -174,7 +174,7 @@ router.post('/send-report', async (req, res) => {
           ${monthColumns.join(',\n')},
           COALESCE(SUM(p.amount), 0) AS total_amount
         FROM (SELECT DISTINCT category FROM category) c
-        LEFT JOIN purchase p ON c.category = p.category AND (p.date BETWEEN ? AND ?)
+        LEFT JOIN purchase p ON c.category = p.category AND (p.date BETWEEN ? AND ?) AND p.deleted_at IS NULL
         GROUP BY c.category
         ORDER BY c.category;
       `;

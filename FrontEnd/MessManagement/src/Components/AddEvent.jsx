@@ -6,6 +6,7 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import AppDatePicker from './AppDatePicker';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import axios from 'axios';
+import Swal from 'sweetalert2';
 import dayjs from 'dayjs';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -949,20 +950,34 @@ const AddEvent = () => {
     }
   };
 
+  // One-click removal: no confirmation popup for individual item rows.
+  // (Confirmations remain for deleting a whole meal below, for saved
+  // events in EventDetail, and for permanent deletes in Recently
+  // Deleted -- those are untouched.)
   const handleDeleteItem = (mealUid, itemUid) => {
-    const meal = mealSections.find((s) => s.uid === mealUid);
-    const item = meal?.items.find((i) => i.uid === itemUid);
-    if (item && item.itemId) {
-      if (!window.confirm('Remove this item from the meal?')) return;
-    }
     setMealSections((prev) => removeItem(prev, mealUid, itemUid));
   };
 
-  const handleDeleteMeal = (mealUid) => {
+  // Deleting a whole meal section wipes every row in it, so it asks
+  // first (Swal, matching the rest of the app) and only removes the
+  // section after the user confirms. Single item rows above stay
+  // instant one-click removals with no popup.
+  const handleDeleteMeal = async (mealUid) => {
     const meal = mealSections.find((s) => s.uid === mealUid);
-    const hasData =
-      !!meal && (!!meal.mealType || meal.items.some((item) => item.itemId));
-    if (hasData && !window.confirm('Delete this meal and all its items?')) return;
+    const mealName = meal?.mealType ? String(meal.mealType) : '';
+    const result = await Swal.fire({
+      title: 'Delete this meal?',
+      text: mealName
+        ? `Delete the "${mealName}" meal and all its items? This action cannot be undone.`
+        : 'Delete this meal and all its items? This action cannot be undone.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'Yes, Delete Meal',
+      cancelButtonText: 'Cancel',
+    });
+    if (!result.isConfirmed) return;
     setMealSections((prev) => removeMeal(prev, mealUid));
   };
 

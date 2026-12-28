@@ -7,6 +7,7 @@ import { Autocomplete, TextField } from '@mui/material';
 import AppDatePicker from './AppDatePicker';
 import { notifyStockUpdated } from '../utils/liveStock';
 import { itemFilterOptions, searchItems } from '../utils/itemSearch';
+import { showUndoToast, TRASH_RESTORED_EVENT } from './UndoToast';
 
 const API_BASE = API_BASE_URL;
 
@@ -84,6 +85,16 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
     return () => clearTimeout(timer);
   }, [fetchRecent, refreshKey]);
 
+  // Undo (bottom toast) or a restore on the Recently Deleted page
+  // brings the row back -- reload so it reappears in history.
+  useEffect(() => {
+    const onRestored = (e) => {
+      if (e?.detail?.type === mode) fetchRecent();
+    };
+    window.addEventListener(TRASH_RESTORED_EVENT, onRestored);
+    return () => window.removeEventListener(TRASH_RESTORED_EVENT, onRestored);
+  }, [fetchRecent, mode]);
+
   const handleDelete = async (row) => {
     const result = await Swal.fire({
       title: `Delete this ${isPurchase ? 'purchase' : 'dispatch'}?`,
@@ -99,7 +110,13 @@ export default function RecentHistoryCard({ mode, items = [], refreshKey = 0, on
 
     try {
       await axios.delete(`${API_BASE}/${mode}/${row.id}`);
-      toast.success(`${isPurchase ? 'Purchase' : 'Dispatch'} deleted and stock updated.`);
+      // Soft delete: offer 5 seconds to Undo (restores the row and its
+      // stock) before it settles into Recently Deleted for 30 days.
+      showUndoToast({
+        type: mode,
+        id: row.id,
+        label: `${row.item} (${row.quantity})`,
+      });
       notifyStockUpdated();
       fetchRecent();
       if (onChanged) onChanged();

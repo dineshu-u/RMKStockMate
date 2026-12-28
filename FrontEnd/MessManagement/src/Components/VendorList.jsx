@@ -1,5 +1,5 @@
 import { API_BASE_URL } from '../utils/apiBase';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -10,6 +10,7 @@ import { FaPrint } from 'react-icons/fa';
 import Logo from '../assets/Logo.png';
 import { getLicenseStatus, maskValidityInput, validateValidityRange, parseValidityExpiry } from '../utils/vendorLicense';
 import { createFuzzyFilter } from '../utils/itemSearch';
+import { showUndoToast, TRASH_RESTORED_EVENT } from './UndoToast';
 
 const PrintButton = styled.button`
   align-self: flex-end;
@@ -283,8 +284,8 @@ const VendorList = () => {
     content: () => componentRef.current,
   });
 
-  useEffect(() => {
-    axios.get(`${API_BASE_URL}/event/vendors`)
+  const fetchVendors = useCallback(() => {
+    return axios.get(`${API_BASE_URL}/event/vendors`)
       .then(response => {
         setVendors(response.data);
       })
@@ -292,6 +293,20 @@ const VendorList = () => {
         console.error('Error fetching vendors:', error);
       });
   }, []);
+
+  useEffect(() => {
+    fetchVendors();
+  }, [fetchVendors]);
+
+  // Undo (top-right toast) or a restore from Recently Deleted brings
+  // the vendor back -- reload so it reappears in the list.
+  useEffect(() => {
+    const onRestored = (e) => {
+      if (e?.detail?.type === 'vendors') fetchVendors();
+    };
+    window.addEventListener(TRASH_RESTORED_EVENT, onRestored);
+    return () => window.removeEventListener(TRASH_RESTORED_EVENT, onRestored);
+  }, [fetchVendors]);
 
   const filteredVendors = createFuzzyFilter(vendors, [
     { name: 'name', weight: 0.6 },
@@ -329,9 +344,13 @@ const VendorList = () => {
     });
 
   const deleteVendor = (id) => {
+    const deletedVendor = vendors.find((vendor) => vendor.id === id);
     axios.delete(`${API_BASE_URL}/event/vendors/${id}`)
       .then(() => {
-        setVendors(vendors.filter(vendor => vendor.id !== id));
+        setVendors((prevVendors) => prevVendors.filter(vendor => vendor.id !== id));
+        // Soft delete: offer the 10-second Undo toast (restores the
+        // vendor); it settles into Recently Deleted for 30 days.
+        showUndoToast({ type: 'vendors', id, label: deletedVendor?.name });
       })
       .catch(error => {
         console.error('Error deleting vendor:', error);

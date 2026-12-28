@@ -5,7 +5,6 @@ const multer = require('multer');
 const db = require('../db');
 const {
   MAX_PHOTO_SIZE_BYTES,
-  MAX_PHOTOS_PER_UPLOAD,
   normalizeMimeType,
   isAllowedImageMime,
   parsePositiveIntId,
@@ -22,6 +21,7 @@ const {
   withWebpExtension,
   compressImageFile,
 } = require('../utils/eventPhotos');
+const { softDeleteAlbum } = require('../utils/trash');
 
 const router = express.Router();
 
@@ -52,8 +52,10 @@ function ensureEventPhotosTable() {
           caption VARCHAR(255) NULL,
           uploaded_by VARCHAR(100) NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          deleted_at DATETIME NULL DEFAULT NULL,
           INDEX idx_event_photos_event (event_id),
-          INDEX idx_event_photos_album (album_id)
+          INDEX idx_event_photos_album (album_id),
+          INDEX idx_event_photos_deleted_at (deleted_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
       );
       const [columns] = await db.promise().query(
@@ -74,6 +76,14 @@ function ensureEventPhotosTable() {
           await db.promise().query('ALTER TABLE event_photos ADD INDEX idx_event_photos_album (album_id)');
         }
       }
+      if (!byName.has('deleted_at')) {
+        // 30-day Recently Deleted (migration 013): soft-delete marker.
+        await db
+          .promise()
+          .query(
+            'ALTER TABLE event_photos ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL, ADD INDEX idx_event_photos_deleted_at (deleted_at)'
+          );
+      }
       const eventIdColumn = byName.get('event_id');
       if (eventIdColumn && eventIdColumn.IS_NULLABLE === 'NO') {
         await db.promise().query('ALTER TABLE event_photos MODIFY COLUMN event_id INT NULL');
@@ -92,18 +102,34 @@ function ensureEventPhotosTable() {
 let photoAlbumsTablePromise = null;
 function ensurePhotoAlbumsTable() {
   if (!photoAlbumsTablePromise) {
-    photoAlbumsTablePromise = db
-      .promise()
-      .query(
+    photoAlbumsTablePromise = (async () => {
+      await db.promise().query(
         `CREATE TABLE IF NOT EXISTS photo_albums (
           id INT AUTO_INCREMENT PRIMARY KEY,
           title VARCHAR(150) NOT NULL,
           album_date DATE NULL,
           description VARCHAR(255) NULL,
           created_by VARCHAR(100) NULL,
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          deleted_at DATETIME NULL DEFAULT NULL,
+          INDEX idx_photo_albums_deleted_at (deleted_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
-      )
+      );
+      const [columns] = await db
+        .promise()
+        .query(
+          `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'photo_albums'`
+        );
+      if (!columns.some((c) => c.COLUMN_NAME === 'deleted_at')) {
+        // 30-day Recently Deleted (migration 013): soft-delete marker.
+        await db
+          .promise()
+          .query(
+            'ALTER TABLE photo_albums ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL, ADD INDEX idx_photo_albums_deleted_at (deleted_at)'
+          );
+      }
+    })()
       .then(() => undefined)
       .catch((err) => {
         photoAlbumsTablePromise = null;
@@ -140,15 +166,14 @@ function imageFileFilter(req, file, cb) {
   return cb(null, true);
 }
 
+// No photo-count limit (any number per request is accepted; uploads
+// stream to disk and are compressed one-by-one below). Only the
+// per-photo size limit remains.
 const upload = multer({
   storage,
   fileFilter: imageFileFilter,
-  limits: { fileSize: MAX_PHOTO_SIZE_BYTES, files: MAX_PHOTOS_PER_UPLOAD },
-}).fields([
-  { name: 'photo', maxCount: MAX_PHOTOS_PER_UPLOAD },
-  { name: 'photos', maxCount: MAX_PHOTOS_PER_UPLOAD },
-  { name: 'file', maxCount: MAX_PHOTOS_PER_UPLOAD },
-]);
+  limits: { fileSize: MAX_PHOTO_SIZE_BYTES },
+}).fields([{ name: 'photo' }, { name: 'photos' }, { name: 'file' }]);
 
 function handleUpload(req, res, next) {
   upload(req, res, (err) => {
@@ -159,8 +184,8 @@ function handleUpload(req, res, next) {
           message: `Photo is too large. Maximum size is ${Math.round(MAX_PHOTO_SIZE_BYTES / (1024 * 1024))} MB per photo.`,
         });
       }
-      if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
-        return res.status(400).json({ message: `Too many photos. Upload at most ${MAX_PHOTOS_PER_UPLOAD} at a time.` });
+      if (err.code === 'LIMIT_UNEXPECTED_FILE') {
+        return res.status(400).json({ message: 'Unexpected file field. Please attach photos using the upload form.' });
       }
       return res.status(400).json({ message: err.message });
     }
@@ -199,7 +224,7 @@ async function requireEvent(req, res) {
     res.status(400).json({ message: 'Valid event id is required.' });
     return null;
   }
-  const [rows] = await db.promise().query('SELECT id FROM events WHERE id = ?', [eventId]);
+  const [rows] = await db.promise().query('SELECT id FROM events WHERE id = ? AND deleted_at IS NULL', [eventId]);
   if (!rows.length) {
     res.status(404).json({ message: 'Event not found.' });
     return null;
@@ -229,17 +254,12 @@ async function requireAlbum(req, res) {
     res.status(400).json({ message: 'Valid album id is required.' });
     return null;
   }
-  const [rows] = await db.promise().query('SELECT id FROM photo_albums WHERE id = ?', [albumId]);
+  const [rows] = await db.promise().query('SELECT id FROM photo_albums WHERE id = ? AND deleted_at IS NULL', [albumId]);
   if (!rows.length) {
     res.status(404).json({ message: 'Album not found.' });
     return null;
   }
   return albumId;
-}
-
-async function unlinkPhotoFile(filename) {
-  if (!filename) return;
-  await fs.promises.unlink(path.join(UPLOAD_DIR, path.basename(filename))).catch(() => {});
 }
 
 // True when every saved file really is the image type it declares.
@@ -309,15 +329,15 @@ async function insertUploadedPhotos(files, { eventId = null, albumId = null, cap
   if (!ids.length) return [];
   const [rows] = await db
     .promise()
-    .query(`SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE id IN (?) ORDER BY id ASC`, [ids]);
+    .query(`SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE id IN (?) AND deleted_at IS NULL ORDER BY id ASC`, [ids]);
   return rows.map((row) => serializePhoto(row, req));
 }
 
 const ALBUM_SELECT = `
   SELECT a.id, a.title, DATE_FORMAT(a.album_date, '%Y-%m-%d') AS album_date,
          a.description, a.created_by, a.created_at,
-         (SELECT COUNT(*) FROM event_photos p WHERE p.album_id = a.id) AS photo_count,
-         (SELECT p.filename FROM event_photos p WHERE p.album_id = a.id ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS cover_filename
+         (SELECT COUNT(*) FROM event_photos p WHERE p.album_id = a.id AND p.deleted_at IS NULL) AS photo_count,
+         (SELECT p.filename FROM event_photos p WHERE p.album_id = a.id AND p.deleted_at IS NULL ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS cover_filename
   FROM photo_albums a`;
 
 function serializeAlbum(row, req) {
@@ -333,7 +353,7 @@ function serializeAlbum(row, req) {
 }
 
 async function fetchAlbumById(albumId, req) {
-  const [rows] = await db.promise().query(`${ALBUM_SELECT} WHERE a.id = ?`, [albumId]);
+  const [rows] = await db.promise().query(`${ALBUM_SELECT} WHERE a.id = ? AND a.deleted_at IS NULL`, [albumId]);
   return rows.length ? serializeAlbum(rows[0], req) : null;
 }
 
@@ -346,7 +366,7 @@ router.get('/:eventId/photos', async (req, res) => {
     const [rows] = await db
       .promise()
       .query(
-        `SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE event_id = ? ORDER BY created_at DESC, id DESC`,
+        `SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE event_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, id DESC`,
         [eventId]
       );
     return res.status(200).json(rows.map((row) => serializePhoto(row, req)));
@@ -416,11 +436,11 @@ router.put('/:eventId/photos/:photoId', async (req, res) => {
     const caption = sanitizeCaption(req.body?.caption);
     const [result] = await db
       .promise()
-      .query('UPDATE event_photos SET caption = ? WHERE id = ? AND event_id = ?', [caption, photoId, eventId]);
+      .query('UPDATE event_photos SET caption = ? WHERE id = ? AND event_id = ? AND deleted_at IS NULL', [caption, photoId, eventId]);
     if (!result.affectedRows) return res.status(404).json({ message: 'Photo not found.' });
     const [rows] = await db
       .promise()
-      .query(`SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE id = ?`, [photoId]);
+      .query(`SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE id = ? AND deleted_at IS NULL`, [photoId]);
     return res.status(200).json({ message: 'Photo caption updated.', photo: rows[0] ? serializePhoto(rows[0], req) : null });
   } catch (err) {
     console.error('Error updating event photo caption:', err);
@@ -428,7 +448,10 @@ router.put('/:eventId/photos/:photoId', async (req, res) => {
   }
 });
 
-// DELETE /event/:eventId/photos/:photoId
+// DELETE /event/:eventId/photos/:photoId (SOFT delete: the photo
+// moves to Recently Deleted for 30 days; its file stays on disk under
+// uploads/event-photos/ so Undo/restore works seamlessly. Permanent
+// deletion/purge unlinks the file in utils/trash.js.)
 router.delete('/:eventId/photos/:photoId', async (req, res) => {
   try {
     const eventId = await requireEvent(req, res);
@@ -438,12 +461,12 @@ router.delete('/:eventId/photos/:photoId', async (req, res) => {
     await ensureEventPhotosTable();
     const [rows] = await db
       .promise()
-      .query('SELECT id, filename FROM event_photos WHERE id = ? AND event_id = ?', [photoId, eventId]);
+      .query('SELECT id, filename FROM event_photos WHERE id = ? AND event_id = ? AND deleted_at IS NULL', [photoId, eventId]);
     if (!rows.length) return res.status(404).json({ message: 'Photo not found.' });
-    await db.promise().query('DELETE FROM event_photos WHERE id = ? AND event_id = ?', [photoId, eventId]);
-    // Best-effort file cleanup; a missing file must not fail the request.
-    await unlinkPhotoFile(rows[0].filename);
-    return res.status(200).json({ message: 'Photo deleted successfully.' });
+    await db
+      .promise()
+      .query('UPDATE event_photos SET deleted_at = NOW() WHERE id = ? AND event_id = ? AND deleted_at IS NULL', [photoId, eventId]);
+    return res.status(200).json({ message: 'Photo deleted successfully.', id: photoId, type: 'gallery', kind: 'photo' });
   } catch (err) {
     console.error('Error deleting event photo:', err);
     return res.status(500).json({ message: 'Failed to delete photo.' });
@@ -483,7 +506,7 @@ function parseAlbumPayload(body, { partial = false } = {}) {
 albumsRouter.get('/', async (req, res) => {
   try {
     await ensurePhotoTables();
-    const [rows] = await db.promise().query(`${ALBUM_SELECT} ORDER BY a.created_at DESC, a.id DESC`);
+    const [rows] = await db.promise().query(`${ALBUM_SELECT} WHERE a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id DESC`);
     return res.status(200).json(rows.map((row) => serializeAlbum(row, req)));
   } catch (err) {
     console.error('Error fetching photo albums:', err);
@@ -521,7 +544,7 @@ albumsRouter.put('/:albumId', async (req, res) => {
     const assignments = Object.keys(parsed.fields).map((key) => `${key} = ?`).join(', ');
     await db
       .promise()
-      .query(`UPDATE photo_albums SET ${assignments} WHERE id = ?`, [...Object.values(parsed.fields), albumId]);
+      .query(`UPDATE photo_albums SET ${assignments} WHERE id = ? AND deleted_at IS NULL`, [...Object.values(parsed.fields), albumId]);
     const album = await fetchAlbumById(albumId, req);
     return res.status(200).json({ message: 'Album updated successfully.', album });
   } catch (err) {
@@ -530,22 +553,20 @@ albumsRouter.put('/:albumId', async (req, res) => {
   }
 });
 
-// DELETE /albums/:albumId — album + its photo rows + their files.
+// DELETE /albums/:albumId — SOFT delete: the album and its photos move
+// to Recently Deleted for 30 days (keeping every file on disk, so
+// Undo/restore brings the whole album back). Permanent deletion/purge
+// removes the rows and unlinks the files (utils/trash.js).
 albumsRouter.delete('/:albumId', async (req, res) => {
   try {
     await ensurePhotoTables();
     const albumId = await requireAlbum(req, res);
     if (!albumId) return;
-    const [rows] = await db
-      .promise()
-      .query('SELECT filename FROM event_photos WHERE album_id = ?', [albumId]);
-    await db.promise().query('DELETE FROM event_photos WHERE album_id = ?', [albumId]);
-    await db.promise().query('DELETE FROM photo_albums WHERE id = ?', [albumId]);
-    await Promise.allSettled(rows.map((row) => unlinkPhotoFile(row.filename)));
-    return res.status(200).json({ message: 'Album deleted successfully.' });
+    await softDeleteAlbum(albumId);
+    return res.status(200).json({ message: 'Album deleted successfully.', id: albumId, type: 'gallery', kind: 'album' });
   } catch (err) {
     console.error('Error deleting photo album:', err);
-    return res.status(500).json({ message: 'Failed to delete album.' });
+    return res.status(err.statusCode || 500).json({ message: err.message || 'Failed to delete album.' });
   }
 });
 
@@ -558,7 +579,7 @@ albumsRouter.get('/:albumId/photos', async (req, res) => {
     const [rows] = await db
       .promise()
       .query(
-        `SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE album_id = ? ORDER BY created_at DESC, id DESC`,
+        `SELECT ${PHOTO_COLUMNS} FROM event_photos WHERE album_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, id DESC`,
         [albumId]
       );
     return res.status(200).json(rows.map((row) => serializePhoto(row, req)));
@@ -614,7 +635,8 @@ albumsRouter.post('/:albumId/photos', async (req, res, next) => {
   }
 });
 
-// DELETE /albums/:albumId/photos/:photoId
+// DELETE /albums/:albumId/photos/:photoId (SOFT delete, file kept
+// on disk for Undo/restore within 30 days -- see utils/trash.js.)
 albumsRouter.delete('/:albumId/photos/:photoId', async (req, res) => {
   try {
     await ensurePhotoTables();
@@ -624,11 +646,12 @@ albumsRouter.delete('/:albumId/photos/:photoId', async (req, res) => {
     if (!photoId) return res.status(400).json({ message: 'Valid photo id is required.' });
     const [rows] = await db
       .promise()
-      .query('SELECT id, filename FROM event_photos WHERE id = ? AND album_id = ?', [photoId, albumId]);
+      .query('SELECT id, filename FROM event_photos WHERE id = ? AND album_id = ? AND deleted_at IS NULL', [photoId, albumId]);
     if (!rows.length) return res.status(404).json({ message: 'Photo not found.' });
-    await db.promise().query('DELETE FROM event_photos WHERE id = ? AND album_id = ?', [photoId, albumId]);
-    await unlinkPhotoFile(rows[0].filename);
-    return res.status(200).json({ message: 'Photo deleted successfully.' });
+    await db
+      .promise()
+      .query('UPDATE event_photos SET deleted_at = NOW() WHERE id = ? AND album_id = ? AND deleted_at IS NULL', [photoId, albumId]);
+    return res.status(200).json({ message: 'Photo deleted successfully.', id: photoId, type: 'gallery', kind: 'photo' });
   } catch (err) {
     console.error('Error deleting album photo:', err);
     return res.status(500).json({ message: 'Failed to delete photo.' });

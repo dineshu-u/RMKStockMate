@@ -26,6 +26,8 @@ const draftsRtr = require('./Routes/drafts');
 // back: uncomment this require and the app.use('/ai', ...) line below.
 // const agentRtr = require('./Routes/Agent');
 const emailsRtr = require('./Routes/Emails');
+const recentlyDeletedRtr = require('./Routes/recentlyDeleted');
+const { ensureSoftDeleteColumns, startTrashCleanup } = require('./utils/trash');
 const { requireAuth } = require('./middleware/auth');
 const db = require('./db');
 app.use(cors());
@@ -58,6 +60,9 @@ app.use('/eventItems', requireAuth, eventItemsRtr);
 app.use('/drafts', requireAuth, draftsRtr);
 // app.use('/ai', requireAuth, agentRtr); // AI assistant — disabled for now (see require above)
 app.use('/emails', requireAuth, emailsRtr);
+// 30-day Recently Deleted (Trash): restore / permanent-delete / empty
+// for Purchase, Dispatch, Events and Gallery (see utils/trash.js).
+app.use('/recently-deleted', requireAuth, recentlyDeletedRtr);
 // Note: vendor routes live under /event/vendors (protected above).
 
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -145,6 +150,14 @@ const PORT = Number(process.env.PORT) || 3002;
 
 // Bind on all interfaces (0.0.0.0) so the app and its photos are reachable
 // from phones on the same Wi-Fi/LAN, not just from this machine.
+// Soft-delete columns (migration 013) + 30-day trash purge: ensure the
+// columns exist on startup, purge anything expired right away, then
+// re-run the purge every 24 hours (see utils/trash.js).
+ensureSoftDeleteColumns().catch((err) =>
+  console.error('[trash] Could not ensure deleted_at columns on startup:', err.message)
+);
+startTrashCleanup();
+
 app.listen(PORT, '0.0.0.0',()=>{
   console.log(`You r up on port ${PORT}!!!`);
 })

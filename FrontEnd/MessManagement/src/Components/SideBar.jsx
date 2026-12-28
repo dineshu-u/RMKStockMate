@@ -9,7 +9,7 @@ import add from '../assets/add.png';
 import menu from '../assets/menu.png';
 import view from '../assets/view.png';
 import dashboard from '../assets/dashboard.png';
-import { FaUserCheck, FaClipboardList, FaStore, FaCamera } from 'react-icons/fa';
+import { FaUserCheck, FaClipboardList, FaStore, FaCamera, FaTrash } from 'react-icons/fa';
 const SidebarContainer = styled.div`
   background-color: white;
   /* Sticky below the navbar: stays put while the main page scrolls as the
@@ -133,6 +133,7 @@ const SideBar = ({ mobileOpen = false, onClose }) => {
     // Keep the parent item highlighted on its sub-pages.
     if (path === '/dashboard/reports' && location.pathname.startsWith('/dashboard/reports/')) return 'active';
     if (path === '/dashboard/eventlist' && location.pathname.startsWith('/dashboard/eventlist/')) return 'active';
+    if (path === '/dashboard/recently-deleted' && location.pathname.startsWith('/dashboard/recently-deleted')) return 'active';
     return '';
   };
   const role=window.sessionStorage.getItem("role");
@@ -215,6 +216,12 @@ const SideBar = ({ mobileOpen = false, onClose }) => {
           <Link to="vendors">
             <FaStore size={30} color="currentColor" />
            Vendor Details
+          </Link>
+        </SidebarItem>
+        <SidebarItem className={isActive('/dashboard/recently-deleted')}>
+          <Link to="/dashboard/recently-deleted">
+            <FaTrash size={30} color="currentColor" />
+            Recently Deleted
           </Link>
         </SidebarItem>
         {role==="Admin" &&  (<SidebarItem className={isActive('/adminsignup')}>

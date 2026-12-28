@@ -102,7 +102,7 @@ router.get('/recent', async (req, res) => {
     // returned, not just the latest 30 rows.
     const requestedLimit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 200);
     const limit = (search || date) ? 200 : requestedLimit;
-    const where = [];
+    const where = ['deleted_at IS NULL'];
     const params = [];
     if (search) {
       where.push("(item LIKE ? OR category LIKE ? OR DATE_FORMAT(date, '%Y-%m-%d') LIKE ? OR DATE_FORMAT(date, '%d-%m-%Y') LIKE ?)");
@@ -144,7 +144,7 @@ router.put('/:id', async (req, res) => {
   const conn = db.promise();
   try {
     await conn.query('START TRANSACTION');
-    const [oldRows] = await conn.query('SELECT * FROM dispatch1 WHERE id = ? FOR UPDATE', [req.params.id]);
+    const [oldRows] = await conn.query('SELECT * FROM dispatch1 WHERE id = ? AND deleted_at IS NULL FOR UPDATE', [req.params.id]);
     if (!oldRows.length) {
       await conn.query('ROLLBACK');
       return res.status(404).json({ message: 'Dispatch record not found.' });
@@ -184,7 +184,7 @@ router.put('/:id', async (req, res) => {
     }
 
     await conn.query(
-      'UPDATE dispatch1 SET item = ?, RMK = ?, RMD = ?, RMKCET = ?, RMKSCHOOL = ?, category = ?, date = ? WHERE id = ?',
+      'UPDATE dispatch1 SET item = ?, RMK = ?, RMD = ?, RMKCET = ?, RMKSCHOOL = ?, category = ?, date = ? WHERE id = ? AND deleted_at IS NULL',
       [item, nRMK, nRMD, nRMKCET, nSchool, category || oldRow.category, date, req.params.id]
     );
     await conn.query('COMMIT');
@@ -196,12 +196,15 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// DELETE /dispatch/:id (transactional stock refund on dispatch1)
+// DELETE /dispatch/:id (transactional stock refund on dispatch1 +
+// SOFT delete: the row moves to Recently Deleted for 30 days so
+// Undo/restore can reverse this exact refund. Permanent removal later
+// (utils/trash.js) does not touch stock again.)
 router.delete('/:id', async (req, res) => {
   const conn = db.promise();
   try {
     await conn.query('START TRANSACTION');
-    const [oldRows] = await conn.query('SELECT * FROM dispatch1 WHERE id = ? FOR UPDATE', [req.params.id]);
+    const [oldRows] = await conn.query('SELECT * FROM dispatch1 WHERE id = ? AND deleted_at IS NULL FOR UPDATE', [req.params.id]);
     if (!oldRows.length) {
       await conn.query('ROLLBACK');
       return res.status(404).json({ message: 'Dispatch record not found.' });
@@ -213,9 +216,9 @@ router.delete('/:id', async (req, res) => {
       Number(oldRow.RMKCET || 0) +
       Number(oldRow.RMKSCHOOL || 0);
     await conn.query('UPDATE current SET quantity = quantity + ? WHERE item = ?', [oldQty, oldRow.item]);
-    await conn.query('DELETE FROM dispatch1 WHERE id = ?', [req.params.id]);
+    await conn.query('UPDATE dispatch1 SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL', [req.params.id]);
     await conn.query('COMMIT');
-    res.json({ message: 'Dispatch deleted successfully.' });
+    res.json({ message: 'Dispatch deleted successfully.', id: oldRow.id, type: 'dispatch' });
   } catch (error) {
     await conn.query('ROLLBACK');
     console.error('Error deleting dispatch:', error);

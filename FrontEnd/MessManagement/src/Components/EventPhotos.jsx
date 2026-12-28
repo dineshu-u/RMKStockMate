@@ -5,6 +5,8 @@ import Swal from 'sweetalert2';
 import { toast } from 'react-toastify';
 import { FaCamera, FaTimes, FaTrash, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
 import { API_BASE_URL, resolveAssetUrl } from '../utils/apiBase';
+import { uploadPhotosInBatches } from '../utils/photoUpload';
+import { showUndoToast, TRASH_RESTORED_EVENT } from './UndoToast';
 
 // Photo gallery for one event OR one standalone album, shown on the
 // dedicated Gallery page (EventPhotosPage.jsx). Photos are served by the
@@ -103,6 +105,50 @@ const UploadButton = styled.button`
     justify-content: center;
     min-height: 48px;
     font-size: 16px;
+  }
+`;
+
+const UploadStatus = styled.div`
+  margin: 0 0 10px;
+  color: #164863;
+  font-size: 0.95rem;
+  font-weight: 600;
+`;
+
+const UploadResult = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  color: #7c2d12;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+`;
+
+const RetryUploadButton = styled.button`
+  min-height: 44px;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 8px;
+  background: #164863;
+  color: #ffffff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: #0d3449;
+  }
+
+  &:disabled {
+    background: #94a3b8;
+    cursor: not-allowed;
   }
 `;
 
@@ -283,6 +329,8 @@ function EventPhotos({ eventId, albumId }) {
   const [loadError, setLoadError] = useState('');
   const [caption, setCaption] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState('');
+  const [failedPhotoFiles, setFailedPhotoFiles] = useState([]);
   const [deletingId, setDeletingId] = useState(null);
   const [selectedIndex, setSelectedIndex] = useState(null);
   const fileInputRef = useRef(null);
@@ -317,6 +365,15 @@ function EventPhotos({ eventId, albumId }) {
     fetchPhotos();
   }, [fetchPhotos]);
 
+  // Undo (bottom toast) restores the photo -- reload so it reappears.
+  useEffect(() => {
+    const onRestored = (e) => {
+      if (e?.detail?.type === 'gallery') fetchPhotos();
+    };
+    window.addEventListener(TRASH_RESTORED_EVENT, onRestored);
+    return () => window.removeEventListener(TRASH_RESTORED_EVENT, onRestored);
+  }, [fetchPhotos]);
+
   const showPrevious = useCallback(() => {
     setSelectedIndex((prev) =>
       prev === null || photos.length === 0 ? prev : (prev - 1 + photos.length) % photos.length
@@ -340,51 +397,105 @@ function EventPhotos({ eventId, albumId }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedIndex, showPrevious, showNext]);
 
+  // Best-effort: put the failed files back into the file input so they
+  // stay selectable for a retry (the Retry button below always works
+  // even where programmatic file assignment is unavailable).
+  const reseedFileInput = (files) => {
+    try {
+      if (!fileInputRef.current || typeof DataTransfer === 'undefined') return;
+      const transfer = new DataTransfer();
+      files.forEach((file) => transfer.items.add(file));
+      fileInputRef.current.files = transfer.files;
+    } catch {
+      // Ignore: the Retry button re-uploads from state regardless.
+    }
+  };
+
+  // Upload any number of photos in sequential batches of 5 behind the
+  // scenes (photoUpload.js), reporting progress as "Uploading X of Y
+  // photos...". A failed batch fails only its own photos: successes
+  // are shown, failures are named and kept for a one-click retry.
+  const uploadFiles = async (filesToUpload) => {
+    setUploading(true);
+    setFailedPhotoFiles([]);
+    try {
+      const { uploaded, failed } = await uploadPhotosInBatches({
+        url: `${baseEndpoint}/photos`,
+        files: filesToUpload,
+        caption: caption.trim(),
+        onProgress: ({ done, total }) =>
+          setUploadStatus(`Uploading ${done} of ${total} photos...`),
+      });
+
+      if (uploaded.length) {
+        setPhotos((prev) => [...uploaded, ...prev]);
+      }
+
+      if (failed.length) {
+        const failedFiles = failed.map((entry) => entry.file);
+        setFailedPhotoFiles(failedFiles);
+        reseedFileInput(failedFiles);
+        console.error('Some photos failed to upload:', failed);
+        toast.warning(
+          `Uploaded ${uploaded.length} of ${filesToUpload.length} photos. Failed: ${failedFiles
+            .map((file) => file.name)
+            .join(', ')}`
+        );
+      } else {
+        setCaption('');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        toast.success(
+          uploaded.length === 1
+            ? 'Photo uploaded successfully.'
+            : `${uploaded.length} photos uploaded successfully.`
+        );
+      }
+
+      if (uploaded.length) {
+        // Re-fetch so order/metadata exactly match the server.
+        fetchPhotos();
+      }
+    } finally {
+      setUploading(false);
+      setUploadStatus('');
+    }
+  };
+
   const handleUpload = async (e) => {
     e.preventDefault();
-    const files = Array.from(fileInputRef.current?.files || []);
-    if (!files.length) {
+    const picked = Array.from(fileInputRef.current?.files || []);
+    if (!picked.length) {
       toast.error('Please choose at least one photo first.');
       return;
     }
-    const invalid = files.find((f) => !ALLOWED_IMAGE_TYPES.includes(String(f.type || '').toLowerCase()));
-    if (invalid) {
-      toast.error('Only image files (JPEG, PNG, GIF, WEBP) can be uploaded.');
-      return;
+    // No limit on how many photos can be selected -- only the
+    // per-photo type/size rules. Invalid picks are skipped and named,
+    // the rest upload in batches.
+    const valid = [];
+    const rejected = [];
+    picked.forEach((file) => {
+      if (!ALLOWED_IMAGE_TYPES.includes(String(file.type || '').toLowerCase())) {
+        rejected.push(file.name);
+      } else if (file.size > MAX_PHOTO_SIZE_BYTES) {
+        rejected.push(file.name);
+      } else {
+        valid.push(file);
+      }
+    });
+    if (rejected.length) {
+      toast.warning(
+        `${rejected.length} photo${rejected.length === 1 ? '' : 's'} skipped (only JPEG, PNG, GIF or WEBP up to 10 MB each): ${rejected.join(', ')}`
+      );
     }
-    const oversized = files.find((f) => f.size > MAX_PHOTO_SIZE_BYTES);
-    if (oversized) {
-      toast.error('Each photo must be 10 MB or smaller.');
-      return;
-    }
-
-    const formData = new FormData();
-    files.forEach((file) => formData.append('photo', file));
-    if (caption.trim()) formData.append('caption', caption.trim());
-
-    setUploading(true);
-    try {
-      const res = await axios.post(`${baseEndpoint}/photos`, formData);
-      const uploaded = Array.isArray(res.data?.photos) ? res.data.photos : res.data?.photo ? [res.data.photo] : [];
-      setPhotos((prev) => [...uploaded, ...prev]);
-      setCaption('');
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      toast.success(uploaded.length === 1 ? 'Photo uploaded successfully.' : `${uploaded.length} photos uploaded successfully.`);
-      // Re-fetch so order/metadata exactly match the server.
-      fetchPhotos();
-    } catch (error) {
-      console.error('Error uploading event photo:', error);
-      toast.error(error.response?.data?.message || 'Sorry, the photo could not be uploaded. Please try again.');
-    } finally {
-      setUploading(false);
-    }
+    if (!valid.length) return;
+    await uploadFiles(valid);
   };
 
   const handleDelete = async (photo) => {
     const label = photo.caption || photo.original_name || 'this photo';
     const result = await Swal.fire({
       title: 'Delete Photo?',
-      text: `Delete "${label}"? This cannot be undone.`,
+      text: `Delete "${label}"? You can undo this right away, or restore it from Recently Deleted within 30 days.`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonText: 'Delete',
@@ -407,7 +518,7 @@ function EventPhotos({ eventId, albumId }) {
         if (deletedIndex === prev) return null;
         return deletedIndex < prev ? prev - 1 : prev;
       });
-      toast.success('Photo deleted successfully.');
+      showUndoToast({ type: 'gallery', kind: 'photo', id: photo.id, label });
     } catch (error) {
       console.error('Error deleting event photo:', error);
       toast.error(error.response?.data?.message || 'Sorry, the photo could not be deleted. Please try again.');
@@ -449,6 +560,27 @@ function EventPhotos({ eventId, albumId }) {
           </form>
         </UploadControls>
       </GalleryHeader>
+
+      {uploadStatus && (
+        <UploadStatus role="status" aria-live="polite">
+          {uploadStatus}
+        </UploadStatus>
+      )}
+
+      {failedPhotoFiles.length > 0 && !uploading && (
+        <UploadResult role="alert">
+          <span>
+            Failed to upload: {failedPhotoFiles.map((file) => file.name).join(', ')}
+          </span>
+          <RetryUploadButton
+            type="button"
+            onClick={() => uploadFiles(failedPhotoFiles)}
+            disabled={uploading}
+          >
+            Retry {failedPhotoFiles.length} failed photo{failedPhotoFiles.length === 1 ? '' : 's'}
+          </RetryUploadButton>
+        </UploadResult>
+      )}
 
       {loading ? (
         <EmptyText>Loading photos...</EmptyText>

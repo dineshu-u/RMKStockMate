@@ -42,17 +42,17 @@ async function getMessSummaryContext() {
   ] = await Promise.all([
     dbQuery(
       `SELECT COALESCE(SUM(amount), 0) AS totalSpend, COUNT(*) AS entries
-       FROM purchase WHERE date = ?`,
+       FROM purchase WHERE date = ? AND deleted_at IS NULL`,
       [today]
     ),
     dbQuery(
       `SELECT COALESCE(SUM(amount), 0) AS totalSpend, COUNT(*) AS entries
-       FROM purchase WHERE date LIKE ?`,
+       FROM purchase WHERE date LIKE ? AND deleted_at IS NULL`,
       [`${monthPrefix}%`]
     ),
     dbQuery(
       `SELECT category, ROUND(SUM(amount), 2) AS totalAmount
-       FROM purchase WHERE date LIKE ?
+       FROM purchase WHERE date LIKE ? AND deleted_at IS NULL
        GROUP BY category ORDER BY totalAmount DESC LIMIT 5`,
       [`${monthPrefix}%`]
     ),
@@ -69,7 +69,7 @@ async function getMessSummaryContext() {
     ),
     dbQuery(
       `SELECT event_name, institution, DATE_FORMAT(event_date, '%Y-%m-%d') AS eventDate, no_of_people
-       FROM events WHERE event_date >= ?
+       FROM events WHERE event_date >= ? AND deleted_at IS NULL
        ORDER BY event_date ASC LIMIT 5`,
       [today]
     ),

@@ -27,7 +27,7 @@ async function getItemMetrics(item, fdate, tdate) {
       COALESCE(SUM(amount), 0) AS purchaseAmount,
       COALESCE(AVG(amountkg), 0) AS avgRate
     FROM purchase
-    WHERE item = ? AND date BETWEEN ? AND ?
+    WHERE item = ? AND date BETWEEN ? AND ? AND deleted_at IS NULL
   `, [item, fdate, tdate]);
 
   const purchaseQty = Number(pRows[0]?.purchaseQuantity || 0);
@@ -37,13 +37,13 @@ async function getItemMetrics(item, fdate, tdate) {
   // If rate was 0 in this range (no purchases in exact window), fallback to latest known purchase rate up to tdate
   if (rate === 0) {
     const [rateRows] = await db.promise().query(`
-      SELECT amountkg FROM purchase WHERE item = ? AND date <= ? ORDER BY date DESC, id DESC LIMIT 1
+      SELECT amountkg FROM purchase WHERE item = ? AND date <= ? AND deleted_at IS NULL ORDER BY date DESC, id DESC LIMIT 1
     `, [item, tdate]);
     if (rateRows.length > 0) {
       rate = Number(rateRows[0].amountkg || 0);
     } else {
       const [latestRate] = await db.promise().query(`
-        SELECT amountkg FROM purchase WHERE item = ? ORDER BY date DESC, id DESC LIMIT 1
+        SELECT amountkg FROM purchase WHERE item = ? AND deleted_at IS NULL ORDER BY date DESC, id DESC LIMIT 1
       `, [item]);
       rate = Number(latestRate[0]?.amountkg || 0);
     }
@@ -57,7 +57,7 @@ async function getItemMetrics(item, fdate, tdate) {
       COALESCE(SUM(RMKCET), 0) AS RMKCET,
       COALESCE(SUM(RMKSCHOOL), 0) AS RMKSCHOOL
     FROM dispatch1
-    WHERE item = ? AND date BETWEEN ? AND ?
+    WHERE item = ? AND date BETWEEN ? AND ? AND deleted_at IS NULL
   `, [item, fdate, tdate]);
 
   const rmkQty = Number(dRows[0]?.RMK || 0);
@@ -76,13 +76,13 @@ async function getItemMetrics(item, fdate, tdate) {
   const [openPurchases] = await db.promise().query(`
     SELECT COALESCE(SUM(quantity), 0) AS totalOpenPurchase
     FROM purchase
-    WHERE item = ? AND date < ?
+    WHERE item = ? AND date < ? AND deleted_at IS NULL
   `, [item, fdate]);
 
   const [openDispatches] = await db.promise().query(`
     SELECT COALESCE(SUM(RMK + RMD + RMKCET + RMKSCHOOL), 0) AS totalOpenDispatch
     FROM dispatch1
-    WHERE item = ? AND date < ?
+    WHERE item = ? AND date < ? AND deleted_at IS NULL
   `, [item, fdate]);
 
   const openingStockQty = Math.max(
@@ -294,18 +294,18 @@ async function getRateForRange(item, fdate, tdate) {
   const [pRows] = await db.promise().query(`
     SELECT COALESCE(AVG(amountkg), 0) AS avgRate
     FROM purchase
-    WHERE item = ? AND date BETWEEN ? AND ?
+    WHERE item = ? AND date BETWEEN ? AND ? AND deleted_at IS NULL
   `, [item, fdate, tdate]);
   let rate = Number(pRows[0]?.avgRate || 0);
   if (rate === 0) {
     const [rateRows] = await db.promise().query(`
-      SELECT amountkg FROM purchase WHERE item = ? AND date <= ? ORDER BY date DESC, id DESC LIMIT 1
+      SELECT amountkg FROM purchase WHERE item = ? AND date <= ? AND deleted_at IS NULL ORDER BY date DESC, id DESC LIMIT 1
     `, [item, tdate]);
     if (rateRows.length > 0) {
       rate = Number(rateRows[0].amountkg || 0);
     } else {
       const [latestRate] = await db.promise().query(`
-        SELECT amountkg FROM purchase WHERE item = ? ORDER BY date DESC, id DESC LIMIT 1
+        SELECT amountkg FROM purchase WHERE item = ? AND deleted_at IS NULL ORDER BY date DESC, id DESC LIMIT 1
       `, [item]);
       rate = Number(latestRate[0]?.amountkg || 0);
     }
@@ -326,7 +326,7 @@ async function getDailyMetricsForRange(item, fdate, tdate) {
       COALESCE(SUM(RMKCET), 0) AS RMKCET,
       COALESCE(SUM(RMKSCHOOL), 0) AS RMKSCHOOL
     FROM dispatch1
-    WHERE item = ? AND date BETWEEN ? AND ?
+    WHERE item = ? AND date BETWEEN ? AND ? AND deleted_at IS NULL
     GROUP BY DATE_FORMAT(date, '%Y-%m-%d')
     ORDER BY day ASC
   `, [item, fdate, tdate]);
@@ -431,7 +431,7 @@ async function getItemMetrics(item, fdate, tdate) {
       COALESCE(SUM(amount), 0) AS purchaseAmount,
       COALESCE(AVG(amountkg), 0) AS avgRate
     FROM purchase
-    WHERE item = ? AND date BETWEEN ? AND ?
+    WHERE item = ? AND date BETWEEN ? AND ? AND deleted_at IS NULL
   `, [item, fdate, tdate]);
 
   const purchaseQty = Number(pRows[0]?.purchaseQuantity || 0);
@@ -441,13 +441,13 @@ async function getItemMetrics(item, fdate, tdate) {
   // If rate was 0 in this range (no purchases in exact window), fallback to latest known purchase rate up to tdate
   if (rate === 0) {
     const [rateRows] = await db.promise().query(`
-      SELECT amountkg FROM purchase WHERE item = ? AND date <= ? ORDER BY date DESC, id DESC LIMIT 1
+      SELECT amountkg FROM purchase WHERE item = ? AND date <= ? AND deleted_at IS NULL ORDER BY date DESC, id DESC LIMIT 1
     `, [item, tdate]);
     if (rateRows.length > 0) {
       rate = Number(rateRows[0].amountkg || 0);
     } else {
       const [latestRate] = await db.promise().query(`
-        SELECT amountkg FROM purchase WHERE item = ? ORDER BY date DESC, id DESC LIMIT 1
+        SELECT amountkg FROM purchase WHERE item = ? AND deleted_at IS NULL ORDER BY date DESC, id DESC LIMIT 1
       `, [item]);
       rate = Number(latestRate[0]?.amountkg || 0);
     }
@@ -461,7 +461,7 @@ async function getItemMetrics(item, fdate, tdate) {
       COALESCE(SUM(RMKCET), 0) AS RMKCET,
       COALESCE(SUM(RMKSCHOOL), 0) AS RMKSCHOOL
     FROM dispatch1
-    WHERE item = ? AND date BETWEEN ? AND ?
+    WHERE item = ? AND date BETWEEN ? AND ? AND deleted_at IS NULL
   `, [item, fdate, tdate]);
 
   const rmkQty = Number(dRows[0]?.RMK || 0);
@@ -480,13 +480,13 @@ async function getItemMetrics(item, fdate, tdate) {
   const [openPurchases] = await db.promise().query(`
     SELECT COALESCE(SUM(quantity), 0) AS totalOpenPurchase
     FROM purchase
-    WHERE item = ? AND date < ?
+    WHERE item = ? AND date < ? AND deleted_at IS NULL
   `, [item, fdate]);
 
   const [openDispatches] = await db.promise().query(`
     SELECT COALESCE(SUM(RMK + RMD + RMKCET + RMKSCHOOL), 0) AS totalOpenDispatch
     FROM dispatch1
-    WHERE item = ? AND date < ?
+    WHERE item = ? AND date < ? AND deleted_at IS NULL
   `, [item, fdate]);
 
   const openingStockQty = Math.max(

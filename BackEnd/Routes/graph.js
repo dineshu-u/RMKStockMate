@@ -34,7 +34,7 @@ router.get('/last-7-days', (req, res) => {
     const query = `
         SELECT DATE_FORMAT(date, '%Y-%m-%d') AS date, SUM(amount) AS totalAmount
         FROM purchase
-        WHERE date IN (?)
+        WHERE date IN (?) AND deleted_at IS NULL
         GROUP BY date
     `;
 
@@ -78,7 +78,7 @@ router.get('/category-amount-current-month', (req, res) => {
     const query = `
         SELECT category, SUM(amount) AS totalAmount
         FROM purchase
-        WHERE date BETWEEN ? AND ?
+        WHERE date BETWEEN ? AND ? AND deleted_at IS NULL
         GROUP BY category ORDER BY totalAmount desc
     `;
 
@@ -108,7 +108,7 @@ router.get('/category-amount-today', (req, res) => {
     const query = `
         SELECT category, SUM(amount) AS totalAmount
         FROM purchase
-        WHERE date = ?
+        WHERE date = ? AND deleted_at IS NULL
         GROUP BY category ORDER BY totalAmount desc
     `;
 
@@ -132,7 +132,7 @@ router.get('/category-amount-last-7-days', (req, res) => {
     const query = `
         SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized') AS category, SUM(amount) AS totalAmount
         FROM purchase
-        WHERE DATE_FORMAT(date, '%Y-%m-%d') IN (?)
+        WHERE DATE_FORMAT(date, '%Y-%m-%d') IN (?) AND deleted_at IS NULL
         GROUP BY COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized')
         ORDER BY totalAmount DESC
     `;
@@ -167,7 +167,7 @@ async function fetchTodayCategories() {
     const [rows] = await db.promise().query(
         `SELECT category, SUM(amount) AS totalAmount
          FROM purchase
-         WHERE date = ?
+         WHERE date = ? AND deleted_at IS NULL
          GROUP BY category ORDER BY totalAmount desc`,
         [getTodayDate()]
     );
@@ -182,7 +182,7 @@ async function fetchMonthlyCategories() {
     const [rows] = await db.promise().query(
         `SELECT category, SUM(amount) AS totalAmount
          FROM purchase
-         WHERE date BETWEEN ? AND ?
+         WHERE date BETWEEN ? AND ? AND deleted_at IS NULL
          GROUP BY category ORDER BY totalAmount desc`,
         [start, end]
     );
@@ -197,7 +197,7 @@ async function fetchLast7Daily() {
     const [rows] = await db.promise().query(
         `SELECT DATE_FORMAT(date, '%Y-%m-%d') AS date, SUM(amount) AS totalAmount
          FROM purchase
-         WHERE date IN (?)
+         WHERE date IN (?) AND deleted_at IS NULL
          GROUP BY date`,
         [last7Days]
     );
@@ -216,7 +216,7 @@ async function fetchWeeklyCategories() {
     const [rows] = await db.promise().query(
         `SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized') AS category, SUM(amount) AS totalAmount
          FROM purchase
-         WHERE DATE_FORMAT(date, '%Y-%m-%d') IN (?)
+         WHERE DATE_FORMAT(date, '%Y-%m-%d') IN (?) AND deleted_at IS NULL
          GROUP BY COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized')
          ORDER BY totalAmount DESC`,
         [last7Days]

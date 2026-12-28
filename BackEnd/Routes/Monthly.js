@@ -64,7 +64,7 @@ router.get('/report', async (req, res) => {
                  FROM purchase 
                  WHERE item = p_sub.item 
                    AND date >= ? 
-                   AND date < ?
+                   AND date < ? AND deleted_at IS NULL
                  ), 
                 0
             ) * COALESCE(
@@ -89,7 +89,7 @@ FROM (
         SUM(amount) AS purchaseAmount,
         AVG(amountKg) AS amountKg
     FROM purchase 
-    WHERE date BETWEEN ? AND ? 
+    WHERE date BETWEEN ? AND ? AND deleted_at IS NULL
     GROUP BY item
 ) p_sub
 LEFT JOIN (
@@ -100,7 +100,7 @@ LEFT JOIN (
         SUM(RMKCET) AS RMKCET, 
         SUM(RMKSCHOOL) AS RMKSCHOOL 
     FROM dispatch1 
-    WHERE date BETWEEN ? AND ? 
+    WHERE date BETWEEN ? AND ? AND deleted_at IS NULL
     GROUP BY item
 ) d_sub
 ON p_sub.item = d_sub.item;
@@ -148,7 +148,7 @@ router.post('/send-report', async (req, res) => {
                  FROM purchase 
                  WHERE item = p_sub.item 
                    AND date >= ? 
-                   AND date < ?
+                   AND date < ? AND deleted_at IS NULL
                  ), 
                 0
             ) * COALESCE(
@@ -173,7 +173,7 @@ router.post('/send-report', async (req, res) => {
             SUM(amount) AS purchaseAmount,
             AVG(amountKg) AS amountKg
         FROM purchase 
-        WHERE date BETWEEN ? AND ? 
+        WHERE date BETWEEN ? AND ? AND deleted_at IS NULL
         GROUP BY item
     ) p_sub
     LEFT JOIN (
@@ -184,7 +184,7 @@ router.post('/send-report', async (req, res) => {
             SUM(RMKCET) AS RMKCET, 
             SUM(RMKSCHOOL) AS RMKSCHOOL 
         FROM dispatch1 
-        WHERE date BETWEEN ? AND ? 
+        WHERE date BETWEEN ? AND ? AND deleted_at IS NULL
         GROUP BY item
     ) d_sub
     ON p_sub.item = d_sub.item;

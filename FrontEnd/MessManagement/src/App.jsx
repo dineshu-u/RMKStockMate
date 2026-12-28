@@ -22,6 +22,9 @@ import VendorList from "./Components/VendorList.jsx";
 import Attendance from "./Components/Attendance.jsx";
 import PrintAttendanceReport from "./Components/PrintAttendanceReport.jsx";
 import AgentDrawer from "./Components/AgentDrawer.jsx";
+import UndoToast from "./Components/UndoToast.jsx";
+import RecentlyDeleted from "./Components/RecentlyDeleted.jsx";
+import RecentlyDeletedDetail from "./Components/RecentlyDeletedDetail.jsx";
 
 // AI Assistant is kept in the codebase but hidden from client screens
 // for now. To bring it back: flip this to true (one-line change) — the
@@ -67,6 +70,8 @@ function App() {
             <Route path="gallery" element={<EventPhotosPage/>} />
             <Route path="event-photos" element={<Navigate to="/dashboard/gallery" replace />} />
             <Route path="vendors" element={<VendorList/>}/>
+            <Route path="recently-deleted" element={<RecentlyDeleted/>} />
+            <Route path="recently-deleted/:type" element={<RecentlyDeletedDetail/>} />
             <Route path="attendance" element={<Attendance />} />
             <Route path="attendance-report" element={<PrintAttendanceReport />} />
           </Route>
@@ -74,6 +79,12 @@ function App() {
         {/* "Ask Assistant" drawer — only renders on /dashboard pages.
             Hidden while SHOW_AI_ASSISTANT is false (see top of file). */}
         {SHOW_AI_ASSISTANT && <AgentDrawer />}
+        {/* Headless Undo-toast trigger for deletes (Purchase, Dispatch,
+            View Event, Gallery): renders no overlay and no container of
+            its own -- toasts render into each page's existing
+            <ToastContainer />; this only forwards legacy
+            show-undo-toast events / undo props to showUndoToast. */}
+        <UndoToast />
       </Router>
     </div>
   );

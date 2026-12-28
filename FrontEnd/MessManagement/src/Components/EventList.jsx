@@ -1,11 +1,14 @@
 import { API_BASE_URL } from '../utils/apiBase';
-import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import styled from 'styled-components';
 import { FaSearch } from 'react-icons/fa';
 import dayjs from 'dayjs';
+import { ToastContainer } from 'react-toastify';
+import 'react-toastify/dist/ReactToastify.css';
 import { createFuzzyFilter } from '../utils/itemSearch';
+import { showUndoToast } from './UndoToast';
 const Container = styled.div`
   max-width: 800px;
   margin: 20px auto;
@@ -128,6 +131,19 @@ const EventList = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [events, setEvents] = useState([]);
   const navigate = useNavigate();
+  const location = useLocation();
+  const undoShownRef = useRef(false);
+
+  // EventDetail hands its Undo toast over via router state: its own
+  // ToastContainer unmounts on navigation, so re-show the same undo
+  // toast here (in this page's container) exactly once.
+  useEffect(() => {
+    const undoToast = location.state?.undoToast;
+    if (!undoToast || undoShownRef.current) return;
+    undoShownRef.current = true;
+    navigate(location.pathname, { replace: true, state: null });
+    showUndoToast(undoToast);
+  }, [location.state, location.pathname, navigate]);
 
   const openEvent = (id) => navigate(`/dashboard/eventlist/${id}`);
 
@@ -156,7 +172,9 @@ const EventList = () => {
   ])(searchTerm);
 
   return (
-    <Container>
+    <>
+      <ToastContainer position="top-right" autoClose={4000} />
+      <Container>
       <Title>Events</Title>
       <SearchContainer>
         <FaSearch />
@@ -209,7 +227,8 @@ const EventList = () => {
         </tbody>
       </EventTable>
       </TableScroll>
-    </Container>
+      </Container>
+    </>
   );
 };
 

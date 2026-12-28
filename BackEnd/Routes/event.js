@@ -77,7 +77,7 @@ router.post('/addevent', (req, res) => {
 });
 
 router.get('/events', (req, res) => {
-  const sqlSelect = "SELECT id, event_name, institution, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, meal_details FROM events";
+  const sqlSelect = "SELECT id, event_name, institution, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, meal_details FROM events WHERE deleted_at IS NULL";
   
   db.query(sqlSelect, (err, result) => {
     if (err) {
@@ -96,7 +96,7 @@ router.get('/eventdetail', (req, res) => {
     return res.status(400).json({ error: 'Event ID is required' });
   }
 
-  const sqlSelect = "SELECT id, event_name, institution, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, meal_details, day, no_of_people FROM events WHERE id = ?";
+  const sqlSelect = "SELECT id, event_name, institution, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, meal_details, day, no_of_people FROM events WHERE id = ? AND deleted_at IS NULL";
 
   db.query(sqlSelect, [eventId], (err, result) => {
     if (err) {
@@ -251,9 +251,10 @@ router.post('/vendors', (req, res) => {
   });
 });
 
-// Get all vendors
+// Get all vendors (soft-deleted vendors stay hidden -- they live in
+// Recently Deleted for 30 days; see utils/trash.js)
 router.get('/vendors', (req, res) => {
-  db.query('SELECT * FROM vendors', (err, results) => {
+  db.query('SELECT * FROM vendors WHERE deleted_at IS NULL', (err, results) => {
     if (err) {
       return res.status(500).json({ message: 'Error fetching vendors', error: err });
     }
@@ -271,7 +272,7 @@ router.get('/vendors/expiring', async (req, res) => {
     return res.status(400).json({ message: 'days must be a whole number between 0 and 90.' });
   }
   try {
-    const [rows] = await db.promise().query('SELECT id, name, address, license_no, validity FROM vendors');
+    const [rows] = await db.promise().query('SELECT id, name, address, license_no, validity FROM vendors WHERE deleted_at IS NULL');
     const vendors = getExpiringVendors(rows, days);
     return res.status(200).json({
       days,
@@ -288,7 +289,7 @@ router.get('/vendors/expiring', async (req, res) => {
 // Update vendor
 router.put('/vendors/:id', (req, res) => {
   const { name, address, license_no, validity } = req.body;
-  const query = 'UPDATE vendors SET name = ?, address = ?, license_no = ?, validity = ? WHERE id = ?';
+  const query = 'UPDATE vendors SET name = ?, address = ?, license_no = ?, validity = ? WHERE id = ? AND deleted_at IS NULL';
   db.query(query, [name, address, license_no, validity, req.params.id], (err, result) => {
     if (err) {
       return res.status(500).json({ message: 'Error updating vendor', error: err });
@@ -297,13 +298,18 @@ router.put('/vendors/:id', (req, res) => {
   });
 });
 
-// Delete vendor
+// Delete vendor (SOFT delete: the vendor moves to Recently Deleted
+// for 30 days and can be restored; permanent deletion/purge happens
+// in utils/trash.js.)
 router.delete('/vendors/:id', (req, res) => {
-  db.query('DELETE FROM vendors WHERE id = ?', [req.params.id], (err, result) => {
+  db.query('UPDATE vendors SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL', [req.params.id], (err, result) => {
     if (err) {
       return res.status(500).json({ message: 'Error deleting vendor', error: err });
     }
-    res.status(200).json({ message: 'Vendor deleted successfully' });
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Vendor not found' });
+    }
+    res.status(200).json({ message: 'Vendor deleted successfully', id: Number(req.params.id) || req.params.id, type: 'vendors' });
   });
 });
 // Update event by ID
@@ -318,7 +324,7 @@ router.put('/:id', (req, res) => {
   const sqlUpdate = `
     UPDATE events
     SET event_name = ?, institution = ?, event_date = ?, meal_details = ?, day = ?, no_of_people = ?
-    WHERE id = ?
+    WHERE id = ? AND deleted_at IS NULL
   `;
   db.query(
     sqlUpdate,
@@ -336,9 +342,11 @@ router.put('/:id', (req, res) => {
   );
 });
 
-// Delete event by ID
+// Delete event by ID (SOFT delete: the event moves to Recently
+// Deleted for 30 days and can be restored; its photos/files stay put
+// until permanent deletion/purge in utils/trash.js.)
 router.delete('/:id', (req, res) => {
-  db.query('DELETE FROM events WHERE id = ?', [req.params.id], (err, result) => {
+  db.query('UPDATE events SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL', [req.params.id], (err, result) => {
     if (err) {
       console.error('Error deleting event:', err);
       return res.status(500).json({ message: 'Error deleting event' });
@@ -346,7 +354,7 @@ router.delete('/:id', (req, res) => {
     if (result.affectedRows === 0) {
       return res.status(404).json({ message: 'Event not found' });
     }
-    return res.status(200).json({ message: 'Event deleted successfully' });
+    return res.status(200).json({ message: 'Event deleted successfully', id: Number(req.params.id) || req.params.id, type: 'events' });
   });
 });
 
@@ -361,7 +369,7 @@ router.post('/vendors/send-report', async (req, res) => {
     let list = Array.isArray(filteredVendors) ? filteredVendors : null;
     if (!list) {
       list = await new Promise((resolve, reject) => {
-        db.query('SELECT id, name, address, license_no, validity FROM vendors ORDER BY name ASC', (err, rows) =>
+        db.query('SELECT id, name, address, license_no, validity FROM vendors WHERE deleted_at IS NULL ORDER BY name ASC', (err, rows) =>
           err ? reject(err) : resolve(rows)
         );
       });
@@ -399,7 +407,7 @@ router.post('/send-report', async (req, res) => {
 
     const rows = await new Promise((resolve, reject) => {
       db.query(
-        "SELECT id, event_name, institution, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, meal_details, day, no_of_people FROM events WHERE id = ?",
+        "SELECT id, event_name, institution, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, meal_details, day, no_of_people FROM events WHERE id = ? AND deleted_at IS NULL",
         [eventId],
         (err, result) => (err ? reject(err) : resolve(result))
       );

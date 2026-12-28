@@ -15,7 +15,9 @@ try {
 }
 
 const MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per photo (input limit)
-const MAX_PHOTOS_PER_UPLOAD = 10;
+// No per-request photo-count limit: clients may send any number of
+// photos in one request (the web UI batches 5 per request behind the
+// scenes); only the per-photo size limit above is enforced.
 
 // Compressed output: downscale to fit inside 1600x1600 and re-encode as
 // WebP q75 so phone/desktop photos take ~90% less disk / Drive backup.
@@ -237,7 +239,6 @@ function sniffImageMime(buffer) {
 
 module.exports = {
   MAX_PHOTO_SIZE_BYTES,
-  MAX_PHOTOS_PER_UPLOAD,
   MAX_IMAGE_WIDTH,
   MAX_IMAGE_HEIGHT,
   WEBP_QUALITY,

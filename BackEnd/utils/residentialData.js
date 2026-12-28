@@ -20,7 +20,7 @@ async function getSchoolsByItemPeriods(fdate1, tdate1, fdate2, tdate2) {
       COALESCE(SUM(CASE WHEN d.date BETWEEN ? AND ? THEN d.RMKSCHOOL ELSE 0 END), 0) AS period2_quantity
     FROM dispatch1 d
     JOIN category c ON c.item = d.item
-    WHERE (d.date BETWEEN ? AND ?) OR (d.date BETWEEN ? AND ?)
+    WHERE ((d.date BETWEEN ? AND ?) OR (d.date BETWEEN ? AND ?)) AND d.deleted_at IS NULL
     GROUP BY d.item, c.category
     ORDER BY c.category, d.item
     `,
@@ -58,7 +58,7 @@ async function getSchoolsByItemMonths(from, to, months) {
       COALESCE(SUM(d.RMKSCHOOL), 0) AS qty
     FROM dispatch1 d
     JOIN category c ON c.item = d.item
-    WHERE d.date BETWEEN ? AND ?
+    WHERE d.date BETWEEN ? AND ? AND d.deleted_at IS NULL
     GROUP BY d.item, c.category, MONTH(d.date)
     ORDER BY c.category, d.item
     `,

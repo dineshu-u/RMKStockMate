@@ -33,6 +33,18 @@ test('photo size limit is 10 MB', () => {
   assert.equal(MAX_PHOTO_SIZE_BYTES, 10 * 1024 * 1024);
 });
 
+test('no per-request photo count limit remains (multer accepts any number)', () => {
+  // The old MAX_PHOTOS_PER_UPLOAD (10) export is gone...
+  const utils = require('../utils/eventPhotos');
+  assert.equal(utils.MAX_PHOTOS_PER_UPLOAD, undefined);
+  // ...and the route no longer enforces/files-counts it, while the
+  // per-photo size limit (and sniff/sharp pipeline) stays intact.
+  const routeSrc = fs.readFileSync(path.join(__dirname, '..', 'Routes', 'eventPhotos.js'), 'utf8');
+  assert.doesNotMatch(routeSrc, /MAX_PHOTOS_PER_UPLOAD|LIMIT_FILE_COUNT/);
+  assert.match(routeSrc, /limits: \{ fileSize: MAX_PHOTO_SIZE_BYTES \}/);
+  assert.match(routeSrc, /\.fields\(\[\{ name: 'photo' \}, \{ name: 'photos' \}, \{ name: 'file' \}\]\)/);
+});
+
 test('isAllowedImageMime accepts the image types and normalizes image/jpg', () => {
   assert.equal(isAllowedImageMime('image/jpeg'), true);
   assert.equal(isAllowedImageMime('image/jpg'), true);

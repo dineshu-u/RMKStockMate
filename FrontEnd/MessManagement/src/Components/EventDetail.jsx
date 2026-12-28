@@ -20,6 +20,7 @@ import {
   sortMealsByTypeOrder,
 } from '../utils/eventMenuSections';
 import Logo from '../assets/Logo.png';
+import { showUndoToast } from './UndoToast';
 import { useReactToPrint } from 'react-to-print';
 
 // --- Page & Card Layout ---
@@ -694,9 +695,15 @@ const EventDetail = () => {
     setDeletingEvent(true);
     try {
       await axios.delete(`${API_BASE_URL}/event/${eventId}`);
-      toast.success(`Event "${event.event_name}" deleted.`);
+      // Soft delete: Undo (10s Toastify toast) or Recently Deleted
+      // restores it for 30 days. Toastify renders into this page's
+      // ToastContainer, which unmounts on navigation -- so the same
+      // undo detail also travels in router state and EventList
+      // re-shows it in its own container after the navigation.
+      const undoDetail = { type: 'events', id: eventId, label: event.event_name };
+      showUndoToast(undoDetail);
       setDeleteModalOpen(false);
-      navigate('/dashboard/eventlist');
+      navigate('/dashboard/eventlist', { state: { undoToast: undoDetail } });
     } catch {
       toast.error('Failed to delete event. Please try again.');
     } finally {
@@ -988,7 +995,7 @@ const EventDetail = () => {
           >
             <h3 style={{ margin: '0 0 10px', color: '#991b1b' }}>Delete Event?</h3>
             <p style={{ margin: '0 0 18px', color: '#334155', lineHeight: 1.5 }}>
-              Are you sure you want to permanently delete <strong>{event.event_name}</strong>? This action cannot be undone.
+              Are you sure you want to delete <strong>{event.event_name}</strong>? You can undo this right away, or restore it from Recently Deleted within 30 days.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
               <button

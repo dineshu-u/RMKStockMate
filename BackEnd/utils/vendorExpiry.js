@@ -104,6 +104,7 @@ function getExpiringVendors(vendors, days = 3, today = new Date()) {
 
 module.exports = {
   parseValidityExpiryDate,
+  formatISODate,
   parseExpiryWindow,
   getExpiringVendors,
 };

@@ -27,7 +27,7 @@ router.get('/report', async (req, res) => {
                     SUM(amount) AS amount,
                     AVG(amount / quantity) AS rate
                 FROM purchase
-                WHERE date BETWEEN ? AND ?
+                WHERE date BETWEEN ? AND ? AND deleted_at IS NULL
                 GROUP BY item
             ) AS p
             LEFT JOIN (
@@ -38,7 +38,7 @@ router.get('/report', async (req, res) => {
                     SUM(RMKSCHOOL) AS RMKSCHOOL,
                     SUM(RMKCET) AS RMKCET
                 FROM dispatch1
-                WHERE date BETWEEN ? AND ?
+                WHERE date BETWEEN ? AND ? AND deleted_at IS NULL
                 GROUP BY item
             ) AS d ON p.item = d.item
             JOIN category c ON p.item = c.item
@@ -90,7 +90,7 @@ router.post('/send-report', async (req, res) => {
           SUM(amount) AS amount,
           AVG(amount / quantity) AS rate
         FROM purchase
-        WHERE date BETWEEN ? AND ?
+        WHERE date BETWEEN ? AND ? AND deleted_at IS NULL
         GROUP BY item
       ) AS p
       LEFT JOIN (
@@ -101,7 +101,7 @@ router.post('/send-report', async (req, res) => {
           SUM(RMKSCHOOL) AS RMKSCHOOL,
           SUM(RMKCET) AS RMKCET
         FROM dispatch1
-        WHERE date BETWEEN ? AND ?
+        WHERE date BETWEEN ? AND ? AND deleted_at IS NULL
         GROUP BY item
       ) AS d ON p.item = d.item
       JOIN category c ON p.item = c.item

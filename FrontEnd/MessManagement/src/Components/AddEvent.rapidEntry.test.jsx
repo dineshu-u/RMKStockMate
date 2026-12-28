@@ -3,9 +3,13 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import axios from 'axios';
+import Swal from 'sweetalert2';
 import AddEvent from './AddEvent';
 
 vi.mock('axios');
+vi.mock('sweetalert2', () => ({
+  default: { fire: vi.fn(async () => ({ isConfirmed: true })) },
+}));
 vi.mock('../utils/drafts', () => ({
   getDraft: vi.fn(async () => ({ exists: false, payload: null, updated_at: null })),
   saveDraft: vi.fn(async () => ({ saved: true })),
@@ -163,5 +167,79 @@ describe('Add Event rapid item entry (Enter adds the next row)', () => {
     expect(screen.queryByRole('option', { name: 'Rice' })).not.toBeInTheDocument();
     expect(sectionInputs('Common Items')).toHaveLength(1);
     expect(itemSubmitCalls()).toHaveLength(0);
+  });
+
+  it('removing a filled item row is one-click: no confirmation popup', async () => {
+    const user = await renderForm();
+
+    // Fill two rows (Rice, then Water via rapid entry).
+    const first = itemInputs()[0];
+    await user.click(first);
+    await user.type(first, 'Rice');
+    await user.keyboard('{Enter}'); // select Rice
+    await waitFor(() => expect(first).toHaveValue('Rice'));
+    await user.keyboard('{Enter}'); // spawn row 2
+    await waitFor(() => expect(itemInputs()).toHaveLength(2));
+    const second = itemInputs()[1];
+    await user.type(second, 'Water');
+    await user.keyboard('{Enter}'); // select Water
+    await waitFor(() => expect(second).toHaveValue('Water'));
+
+    // Even with confirm() rigged to refuse, the row must go immediately
+    // -- proving no confirmation gates item-row removal anymore.
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await user.click(screen.getByRole('button', { name: /remove rice/i }));
+
+    await waitFor(() => expect(itemInputs()).toHaveLength(1));
+    expect(itemInputs()[0]).toHaveValue('Water');
+    expect(confirmSpy).not.toHaveBeenCalled();
+  });
+
+  it('Delete Meal asks via Swal.fire (naming the meal) and cancels cleanly', async () => {
+    Swal.fire.mockResolvedValueOnce({ isConfirmed: false });
+    const user = await renderForm();
+
+    const mealInput = await screen.findByLabelText('Meal Type *');
+    await user.click(mealInput);
+    await user.type(mealInput, 'Lunch');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(mealInput).toHaveValue('Lunch'));
+
+    await user.click(screen.getByRole('button', { name: /delete meal/i }));
+
+    expect(Swal.fire).toHaveBeenCalledTimes(1);
+    expect(Swal.fire).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Delete this meal?',
+        confirmButtonText: 'Yes, Delete Meal',
+        cancelButtonText: 'Cancel',
+        confirmButtonColor: '#dc2626',
+        showCancelButton: true,
+      })
+    );
+    expect(String(Swal.fire.mock.calls[0][0].text)).toContain('Lunch');
+
+    // Cancelled: the section is still there, untouched.
+    expect(itemInputs()).toHaveLength(1);
+    expect(mealInput).toHaveValue('Lunch');
+  });
+
+  it('Delete Meal removes the whole section only after Swal confirms', async () => {
+    const user = await renderForm();
+
+    // Fill the meal so the wipe is meaningful.
+    const input = itemInputs()[0];
+    await user.click(input);
+    await user.type(input, 'Rice');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(input).toHaveValue('Rice'));
+
+    await user.click(screen.getByRole('button', { name: /delete meal/i }));
+
+    await waitFor(() =>
+      expect(screen.queryAllByPlaceholderText('Search event item')).toHaveLength(0)
+    );
+    expect(Swal.fire).toHaveBeenCalledTimes(1);
+    expect(Swal.fire.mock.calls[0][0].title).toBe('Delete this meal?');
   });
 });

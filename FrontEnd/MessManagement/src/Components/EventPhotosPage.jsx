@@ -7,8 +7,10 @@ import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { FaCamera, FaSearch, FaPlus, FaArrowLeft, FaEdit, FaTrash } from 'react-icons/fa';
 import { API_BASE_URL, resolveAssetUrl } from '../utils/apiBase';
+import { uploadPhotosInBatches } from '../utils/photoUpload';
 import AppDatePicker from './AppDatePicker';
 import EventPhotos from './EventPhotos';
+import { showUndoToast, TRASH_RESTORED_EVENT } from './UndoToast';
 
 // Standalone Photo Albums gallery (/dashboard/gallery), Google
 // Photos-style: staff create albums with ANY name and upload photos —
@@ -524,7 +526,9 @@ const SaveButton = styled.button`
   }
 `;
 
-const MAX_NEW_ALBUM_PHOTOS = 10;
+// No limit on how many photos can be picked at once -- they upload in
+// sequential batches of 5 (utils/photoUpload.js). Only the per-photo
+// size limit below applies.
 const MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024; // mirrors BackEnd/utils/eventPhotos.js
 const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
 
@@ -560,6 +564,7 @@ function EventPhotosPage() {
   // Initial photos picked inside the New Album modal: [{ key, file, previewUrl }]
   const [newAlbumPhotos, setNewAlbumPhotos] = useState([]);
   const [savingAlbum, setSavingAlbum] = useState(false);
+  const [albumUploadStatus, setAlbumUploadStatus] = useState('');
   const [deletingAlbum, setDeletingAlbum] = useState(false);
 
   const fetchAlbums = useCallback(async () => {
@@ -586,6 +591,16 @@ function EventPhotosPage() {
 
   useEffect(() => {
     fetchAlbums();
+  }, [fetchAlbums]);
+
+  // Undo (bottom toast) restores a deleted album/photo -- reload the
+  // album grid so the restored album reappears.
+  useEffect(() => {
+    const onRestored = (e) => {
+      if (e?.detail?.type === 'gallery') fetchAlbums();
+    };
+    window.addEventListener(TRASH_RESTORED_EVENT, onRestored);
+    return () => window.removeEventListener(TRASH_RESTORED_EVENT, onRestored);
   }, [fetchAlbums]);
 
   const filteredAlbums = useMemo(() => {
@@ -623,11 +638,7 @@ function EventPhotosPage() {
     }
 
     setNewAlbumPhotos((prev) => {
-      const slots = Math.max(0, MAX_NEW_ALBUM_PHOTOS - prev.length);
-      if (valid.length > slots) {
-        toast.warning(`Only ${MAX_NEW_ALBUM_PHOTOS} photos can be uploaded at a time.`);
-      }
-      const entries = valid.slice(0, slots).map((file, idx) => ({
+      const entries = valid.map((file, idx) => ({
         key: `${Date.now()}-${prev.length}-${idx}-${file.name}-${file.size}`,
         file,
         previewUrl: URL.createObjectURL(file),
@@ -695,27 +706,34 @@ function EventPhotosPage() {
         // picked in the modal straight into it.
         const res = await axios.post(`${API_BASE_URL}/albums`, payload);
         const created = res.data?.album || res.data;
-        let uploadFailed = false;
+        let uploadResult = null;
         if (created?.id && newAlbumPhotos.length > 0) {
-          try {
-            const formData = new FormData();
-            newAlbumPhotos.forEach((entry) => formData.append('photo', entry.file));
-            await axios.post(`${API_BASE_URL}/albums/${created.id}/photos`, formData);
-          } catch (uploadError) {
-            uploadFailed = true;
-            console.error('Error uploading initial album photos:', uploadError);
+          // Any number of photos: sequential batches of 5, with progress.
+          uploadResult = await uploadPhotosInBatches({
+            url: `${API_BASE_URL}/albums/${created.id}/photos`,
+            files: newAlbumPhotos.map((entry) => entry.file),
+            onProgress: ({ done, total }) =>
+              setAlbumUploadStatus(`Uploading ${done} of ${total} photos...`),
+          });
+          if (uploadResult.failed.length) {
+            console.error('Some initial album photos failed to upload:', uploadResult.failed);
           }
         }
+        const uploadedCount = uploadResult?.uploaded.length || 0;
+        const failedNames = (uploadResult?.failed || []).map((entry) => entry.file.name);
         clearNewAlbumPhotos();
         await fetchAlbums();
-        if (uploadFailed) {
-          // The album itself was created — keep it, warn, and stay on the
-          // grid (refreshed) so the user can open it and retry the upload.
-          toast.warning('Album created, but its initial photos could not be uploaded. Open the album to try uploading again.');
+        if (uploadResult && uploadResult.failed.length) {
+          // The album itself was created — keep it, warn with the exact
+          // counts/names, and stay on the grid (refreshed) so the user
+          // can open it and upload the rest.
+          toast.warning(
+            `Album created. ${uploadedCount} of ${uploadResult.total} photos uploaded. Failed: ${failedNames.join(', ')}. Open the album to upload the rest.`
+          );
         } else {
           toast.success(
-            newAlbumPhotos.length > 0
-              ? `Album created with ${newAlbumPhotos.length} photo${newAlbumPhotos.length === 1 ? '' : 's'} uploaded successfully.`
+            uploadedCount > 0
+              ? `Album created with ${uploadedCount} photo${uploadedCount === 1 ? '' : 's'} uploaded successfully.`
               : 'Album created successfully.'
           );
           if (created?.id) setSelectedAlbum(created);
@@ -728,6 +746,7 @@ function EventPhotosPage() {
       toast.error(error.response?.data?.message || 'Sorry, the album could not be saved. Please try again.');
     } finally {
       setSavingAlbum(false);
+      setAlbumUploadStatus('');
     }
   };
 
@@ -735,7 +754,7 @@ function EventPhotosPage() {
     if (!selectedAlbum) return;
     const result = await Swal.fire({
       title: 'Delete Album?',
-      text: `Delete "${selectedAlbum.title}" and all its photos? This cannot be undone.`,
+      text: `Delete "${selectedAlbum.title}" and all its photos? You can undo this right away, or restore the album from Recently Deleted within 30 days.`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonText: 'Delete',
@@ -751,7 +770,12 @@ function EventPhotosPage() {
     setDeletingAlbum(true);
     try {
       await axios.delete(`${API_BASE_URL}/event/albums/${selectedAlbum.id}`);
-      toast.success('Album deleted successfully.');
+      showUndoToast({
+        type: 'gallery',
+        kind: 'album',
+        id: selectedAlbum.id,
+        label: selectedAlbum.title,
+      });
       setSelectedAlbum(null);
       fetchAlbums();
     } catch (error) {
@@ -987,6 +1011,11 @@ function EventPhotosPage() {
                     </SelectedPhotoRow>
                   ))}
                 </SelectedPhotosList>
+              )}
+              {albumUploadStatus && (
+                <div role="status" aria-live="polite" style={{ margin: '0 0 12px', color: '#164863', fontWeight: 600 }}>
+                  {albumUploadStatus}
+                </div>
               )}
               <ModalActions>
                 <CancelButton type="button" onClick={closeAlbumModal} disabled={savingAlbum}>
