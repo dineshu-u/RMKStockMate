@@ -6,6 +6,7 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import AppDatePicker from './AppDatePicker';
 import styled from 'styled-components';
 import axios from 'axios';
+import Swal from 'sweetalert2';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { HashLoader } from 'react-spinners';
@@ -281,6 +282,81 @@ const createBlankDispatchRow = () => ({
   rmkcet: '',
   school: '',
 });
+
+// --- Submit validation helpers ---------------------------------------------
+// Errors are collected per row (keyed by row id) so every invalid row can
+// be highlighted and reported by its 1-based serial number (S.No).
+const ROW_ERRORS_SHOWN_LIMIT = 5;
+const ROW_ERROR_STYLE = { backgroundColor: '#fef2f2' };
+const FIELD_ERROR_STYLE = {
+  borderColor: '#dc2626',
+  backgroundColor: '#fef2f2',
+  boxShadow: '0 0 0 1px #dc2626',
+};
+// Campus quantity columns, in display order.
+const CAMPUS_FIELDS = [
+  { field: 'rmk', label: 'RMKEC' },
+  { field: 'rmd', label: 'RMDEC' },
+  { field: 'rmkcet', label: 'RMKCET' },
+  { field: 'school', label: 'Schools' },
+];
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatValidationNumber(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return String(value ?? '');
+  return String(parseFloat(num.toFixed(3)));
+}
+
+function buildRowErrorEntries(errorsMap, rowsToValidate) {
+  return (rowsToValidate || [])
+    .map((row, index) => ({
+      serial: index + 1,
+      messages: Object.values(errorsMap?.[row.id] || {}).filter(Boolean),
+    }))
+    .filter((entry) => entry.messages.length > 0);
+}
+
+function getServerErrorMessage(error, fallback = '') {
+  const data = error?.response?.data;
+  if (typeof data === 'string' && data.trim()) return data.trim();
+  const fromData = data?.message || data?.error || '';
+  if (fromData) return String(fromData);
+  if (Array.isArray(data?.errors) && data.errors.length) {
+    return data.errors
+      .map((entry) => (typeof entry === 'string' ? entry : entry?.message || entry?.error || ''))
+      .filter(Boolean)
+      .join('; ');
+  }
+  return error?.message && error.message !== 'Network Error' ? String(error.message) : fallback;
+}
+
+function scrollElementIntoCenter(element) {
+  if (element && typeof element.scrollIntoView === 'function') {
+    try {
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch {
+      element.scrollIntoView();
+    }
+  }
+}
+
+function focusElement(element) {
+  if (!element || typeof element.focus !== 'function') return;
+  try {
+    element.focus({ preventScroll: true });
+  } catch {
+    element.focus();
+  }
+}
 const DeleteButton = styled.button`
   background-color: #d9534f; /* Bootstrap danger color */
   color: white;
@@ -312,6 +388,13 @@ function Dispatch() {
   const [loading, setLoading] = useState(false);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [isHydrated, setIsHydrated] = useState(false);
+  // Submit validation state: errors keyed by row id -> field ->
+  // message, plus a flag for the required header Date field.
+  const [rowErrors, setRowErrors] = useState({});
+  const [dateError, setDateError] = useState(false);
+  const rowRefs = useRef({});
+  const dateRef = useRef(null);
+  const campusInputRefs = useRef({});
   // Live available stock, derived fresh from the server — never stored
   // in rows or drafts, and refreshed without touching typed rows.
   const [stockMap, setStockMap] = useState(() => new Map());
@@ -319,10 +402,13 @@ function Dispatch() {
 
   const refreshStock = useCallback(async () => {
     try {
-      setStockMap(await fetchLiveStockMap());
+      const freshMap = await fetchLiveStockMap();
+      setStockMap(freshMap);
       setStockLoaded(true);
+      return freshMap;
     } catch (error) {
       console.warn('[stock] Could not fetch live stock.', error);
+      return null;
     }
   }, []);
 
@@ -342,17 +428,91 @@ function Dispatch() {
   // Live total for a row: fresh stock map first; until it has loaded,
   // fall back to the total fetched when the item was selected (that
   // fetched value is display-only and never persisted in drafts).
-  const getRowAvailable = (row) => {
-    const live = getLiveAvailable(stockMap, row.item);
+  const getRowAvailable = (row, map = stockMap) => {
+    const live = getLiveAvailable(map, row.item);
     if (live !== null) return live;
+    const current = getLiveAvailable(stockMap, row.item);
+    if (current !== null) return current;
     if (stockLoaded) return null;
     const fetched = parseFloat(row.quantity);
     return row.item && Number.isFinite(fetched) ? fetched : null;
   };
 
-  const getRowCurrentQuantity = (row) => {
-    const available = getRowAvailable(row);
+  const getRowCurrentQuantity = (row, map = stockMap) => {
+    const available = getRowAvailable(row, map);
     return available === null ? row.currentQuantity ?? '' : available - campusSum(row);
+  };
+
+  // Available stock for submit-time validation: fresh map first, then
+  // the mounted map, then the total fetched when the item was selected.
+  const getAvailableForValidation = (row, map) => {
+    const available = getRowAvailable(row, map);
+    if (available !== null) return available;
+    const fetched = parseFloat(row.quantity);
+    return row.item && row.quantity !== '' && row.quantity != null && Number.isFinite(fetched)
+      ? fetched
+      : null;
+  };
+
+  const validateDispatchRows = (rowsToValidate, mapToUse) => {
+    const errors = {};
+    (rowsToValidate || []).forEach((row) => {
+      const rowErrorsForRow = {};
+      if (!String(row.item || '').trim()) rowErrorsForRow.item = 'Missing Item';
+      let hasInvalidCampus = false;
+      CAMPUS_FIELDS.forEach(({ field, label }) => {
+        const raw = row[field];
+        if (raw === '' || raw === null || raw === undefined || String(raw).trim() === '') return;
+        const num = Number(raw);
+        if (!Number.isFinite(num) || num < 0) {
+          rowErrorsForRow[field] = `Invalid ${label} Quantity`;
+          hasInvalidCampus = true;
+        }
+      });
+      if (!hasInvalidCampus) {
+        const total = campusSum(row);
+        if (total <= 0) {
+          rowErrorsForRow.quantity = 'Missing Quantity';
+        } else {
+          const available = getAvailableForValidation(row, mapToUse);
+          if (available !== null && total > available) {
+            rowErrorsForRow.quantity = `Quantity (${formatValidationNumber(total)}) exceeds available stock (${formatValidationNumber(available)})`;
+          }
+        }
+      }
+      if (Object.keys(rowErrorsForRow).length) errors[row.id] = rowErrorsForRow;
+    });
+    return errors;
+  };
+
+  // Map a backend failure back to rows when its message mentions a row
+  // ("Row 3") or a row's item name; stock failures land on Quantity.
+  const mapBackendErrorToDispatchRows = (error, mapToUse) => {
+    const message = getServerErrorMessage(error, '');
+    if (!message) return {};
+    const lower = message.toLowerCase();
+    const errors = {};
+    (rows || []).forEach((row, index) => {
+      const serial = index + 1;
+      const rowPattern = new RegExp(`\\brow\\s*#?\\s*${serial}\\b`, 'i');
+      const snoPattern = row.sno ? new RegExp(`\\brow\\s*#?\\s*${row.sno}\\b`, 'i') : null;
+      const mentionsRow = rowPattern.test(message) || (snoPattern ? snoPattern.test(message) : false);
+      const itemName = String(row.item || '').trim();
+      const mentionsItem = itemName && lower.includes(itemName.toLowerCase());
+      if (!mentionsRow && !mentionsItem) return;
+      if (/insufficient|exceed|available stock|stock/i.test(message)) {
+        const total = campusSum(row);
+        const available = getAvailableForValidation(row, mapToUse);
+        const text =
+          available !== null && total > available
+            ? `Quantity (${formatValidationNumber(total)}) exceeds available stock (${formatValidationNumber(available)})`
+            : message;
+        errors[row.id] = { quantity: text };
+      } else {
+        errors[row.id] = { _row: message };
+      }
+    });
+    return errors;
   };
 
   const blankPayload = useMemo(
@@ -434,25 +594,43 @@ function Dispatch() {
   }, []);
 
   const handleSubmit = async () => {
-    if (!selectedDate) {
-      toast.error("Please enter the date");
+    // Validate the header Date and every row before calling the API.
+    // Refresh live stock first so the available-stock check runs
+    // against current numbers; the draft is left untouched on failure.
+    const headerErrors = [];
+    if (!selectedDate) headerErrors.push('Date: Missing Date');
+    const freshMap = await refreshStock();
+    const mapToUse = freshMap || stockMap;
+    const errors = validateDispatchRows(rows, mapToUse);
+    const hasRowErrors = Object.keys(errors).length > 0;
+
+    if (headerErrors.length > 0 || hasRowErrors) {
+      const focusDate = headerErrors.length > 0;
+      setDateError(focusDate);
+      setRowErrors(errors);
+      focusFirstValidationError(errors, { focusDate });
+      await showValidationAlert(errors, headerErrors);
+      // The alert steals focus while open; restore it on dismiss.
+      focusFirstValidationError(errors, { focusDate });
       return;
     }
-  
+    setRowErrors({});
+    setDateError(false);
+
     const dateFormatted = selectedDate.format('YYYY-MM-DD');
-  
+
     const arr = rows.map(row => ({
       ItemName: row.item.toUpperCase(),
       // Derived from the live stock map at submit time, never a stale
       // snapshot stored on the row/draft.
-      CurrentQuantity: getRowCurrentQuantity(row),
+      CurrentQuantity: getRowCurrentQuantity(row, mapToUse),
       RMK: row.rmk || 0,
       RMD: row.rmd || 0,
       RMKCET: row.rmkcet || 0,
       SCHOOL: row.school || 0,
       DATE: dateFormatted,
     }));
-  
+
     try {
       setLoading(true);
       const response = await axios.post(`${API_BASE_URL}/dispatch/updateDispatch`, { ItemArray: arr });
@@ -465,10 +643,20 @@ function Dispatch() {
       numRecordsRef.current.value = '';
     } catch (error) {
       console.error("Error updating items:", error);
-      toast.error("Error updating items. Please try again.");
+      // Map backend errors that mention a row/item back to that row;
+      // the typed draft stays put either way.
+      const mappedErrors = mapBackendErrorToDispatchRows(error, mapToUse);
+      if (Object.keys(mappedErrors).length > 0) {
+        setRowErrors(mappedErrors);
+        focusFirstValidationError(mappedErrors);
+        await showValidationAlert(mappedErrors, []);
+        focusFirstValidationError(mappedErrors);
+      } else {
+        toast.error("Error updating items. Please try again.");
+      }
     }
     finally {
-      setLoading(false);  
+      setLoading(false);
     }
   };
   
@@ -485,6 +673,81 @@ function Dispatch() {
   }, []);
 
   const itemInputRefs = useRef({});
+
+  // Clear a field's highlight as soon as the user edits/fixes it.
+  // Editing any campus field also clears the row's total-Quantity
+  // error (missing total / exceeds available stock).
+  const clearRowFieldError = (id, field) => {
+    const fields = Array.isArray(field) ? field : [field];
+    setRowErrors((prev) => {
+      if (!prev[id] || !fields.some((f) => prev[id]?.[f])) return prev;
+      const next = { ...prev };
+      const updated = { ...next[id] };
+      fields.forEach((f) => delete updated[f]);
+      if (Object.keys(updated).length) next[id] = updated;
+      else delete next[id];
+      return next;
+    });
+  };
+
+  const getFieldElement = (row, field) => {
+    if (!row) return null;
+    if (field === 'item') return itemInputRefs.current[row.id];
+    if (field === 'quantity') {
+      // Total-quantity errors belong to the campus inputs: focus the
+      // first campus that has a quantity, else the first campus field.
+      const withValue = CAMPUS_FIELDS.find(({ field: f }) => parseFloat(row[f] || 0) > 0);
+      const targetField = withValue ? withValue.field : CAMPUS_FIELDS[0].field;
+      return campusInputRefs.current[`${row.id}-${targetField}`];
+    }
+    return campusInputRefs.current[`${row.id}-${field}`];
+  };
+
+  // Scroll the first error (header Date first, then the lowest-S.No row)
+  // into the center of the viewport and focus its first bad input.
+  const focusFirstValidationError = (errorsMap, { focusDate = false } = {}) => {
+    if (focusDate) {
+      scrollElementIntoCenter(dateRef.current);
+      focusElement(dateRef.current?.querySelector?.('input'));
+      return;
+    }
+    const firstRow = rows.find((row) => errorsMap?.[row.id]);
+    if (!firstRow) return;
+    const fieldOrder = ['item', ...CAMPUS_FIELDS.map(({ field }) => field), 'quantity'];
+    const field =
+      fieldOrder.find((f) => errorsMap[firstRow.id]?.[f]) ||
+      (errorsMap[firstRow.id]?._row ? 'item' : null);
+    scrollElementIntoCenter(rowRefs.current[firstRow.id]);
+    if (field) focusElement(getFieldElement(firstRow, field));
+  };
+
+  // Concise Swal summary: header lines first, then up to 5 row lines
+  // ("Row 7: Quantity (50) exceeds available stock (20)"), capped cleanly.
+  const showValidationAlert = async (errorsMap, headerErrors = []) => {
+    const entries = buildRowErrorEntries(errorsMap, rows);
+    const lines = [];
+    (headerErrors || []).forEach((line) => lines.push(`<div>${escapeHtml(line)}</div>`));
+    entries.slice(0, ROW_ERRORS_SHOWN_LIMIT).forEach((entry) => {
+      lines.push(`<div>Row ${entry.serial}: ${entry.messages.map(escapeHtml).join(', ')}</div>`);
+    });
+    if (entries.length > ROW_ERRORS_SHOWN_LIMIT) {
+      lines.push(`<div>...and ${entries.length - ROW_ERRORS_SHOWN_LIMIT} more rows</div>`);
+    }
+    try {
+      return await Swal.fire({
+        icon: 'error',
+        title: 'Please fix the following errors',
+        html: `<div style="text-align:left">${lines.join('')}</div>`,
+        confirmButtonText: 'OK',
+        confirmButtonColor: '#dc2626',
+      });
+    } catch (err) {
+      // Highlighting/focus (applied by the caller) still stand even if
+      // the dialog itself cannot open (e.g. missing browser APIs).
+      console.warn('[dispatch] Validation alert could not be displayed.', err);
+      return undefined;
+    }
+  };
 
   const handleLastInputKeyDown = (e, index) => {
     if (e.key !== 'Enter') return;
@@ -565,6 +828,7 @@ function Dispatch() {
 
   const handleInputChange = async (id, field, value) => {
     if (field === 'item') {
+      clearRowFieldError(id, 'item');
       const newQuantity = await fetchTotalForItem(value);
       setRows(prevRows =>
         prevRows.map(row => {
@@ -584,6 +848,9 @@ function Dispatch() {
         })
       );
     } else {
+      // Editing a campus quantity also clears the row's total-Quantity
+      // error (missing total / exceeds available stock).
+      clearRowFieldError(id, [field, 'quantity']);
       setRows(prevRows =>
         prevRows.map(row => {
           if (row.id === id) {
@@ -622,6 +889,12 @@ function Dispatch() {
   };
   const handleDeleteRow = (id) => {
     setRows(prevRows => prevRows.filter(row => row.id !== id));
+    setRowErrors((prev) => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
   
   return (
@@ -643,19 +916,27 @@ function Dispatch() {
             <HashLoader color="#164863" loading={loading} size={90} />
           </div>
         )}
+        <div
+          ref={dateRef}
+          style={dateError ? { outline: '2px solid #dc2626', backgroundColor: '#fef2f2', borderRadius: 4 } : undefined}
+        >
         <LocalizationProvider dateAdapter={AdapterDayjs}>
           <DemoContainer components={['DatePicker']}>
             <AppDatePicker
               label="Select date"
               className="date-picker"
               value={dayjs.isDayjs(selectedDate) ? selectedDate : null} // Ensuring date is a valid dayjs object
-              onChange={(newValue) => setSelectedDate(newValue && dayjs.isDayjs(newValue) ? newValue : dayjs())}
+              onChange={(newValue) => {
+                setDateError(false);
+                setSelectedDate(newValue && dayjs.isDayjs(newValue) ? newValue : dayjs());
+              }}
               maxDate={dayjs()} // Use dayjs() for maxDate if you want today's date as the limit
               format="YYYY-MM-DD"
             />
-        
+
           </DemoContainer>
         </LocalizationProvider>
+        </div>
         <Records>
           <InputNumber
             type='number'
@@ -683,7 +964,13 @@ function Dispatch() {
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={row.id}>
+            <tr
+              key={row.id}
+              ref={(el) => {
+                rowRefs.current[row.id] = el;
+              }}
+              style={rowErrors[row.id] ? ROW_ERROR_STYLE : undefined}
+            >
               <td className='sno'>{row.sno}</td>
               <td className="item-cell">
                 <Autocomplete
@@ -697,6 +984,12 @@ function Dispatch() {
                     '& .MuiAutocomplete-input': { whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere', overflow: 'visible', textOverflow: 'clip', height: 'auto', maxHeight: 'none' },
                     '& .MuiAutocomplete-option': { whiteSpace: 'normal', wordBreak: 'break-word', overflow: 'visible', textOverflow: 'clip', height: 'auto', minHeight: 40 },
                     '& .MuiAutocomplete-endAdornment': { top: '50%', transform: 'translateY(-50%)' },
+                    ...(rowErrors[row.id]?.item
+                      ? {
+                          '& .MuiOutlinedInput-root': { backgroundColor: '#fef2f2' },
+                          '& .MuiOutlinedInput-notchedOutline': { borderColor: '#dc2626', borderWidth: 2 },
+                        }
+                      : {}),
                   }}
                   options={items}
                   value={items.find((i) => i.item === row.item) || null}
@@ -707,6 +1000,8 @@ function Dispatch() {
                     <TextField
                       {...params}
                       multiline
+                      error={!!rowErrors[row.id]?.item}
+                      title={rowErrors[row.id]?.item}
                       inputProps={{
                         ...params.inputProps,
                         onKeyDown: (event) => {
@@ -747,6 +1042,12 @@ function Dispatch() {
                   className="item-input"
                   value={row.rmk}
                   placeholder="Quantity"
+                  ref={(el) => {
+                    campusInputRefs.current[`${row.id}-rmk`] = el;
+                  }}
+                  style={rowErrors[row.id]?.rmk || rowErrors[row.id]?.quantity ? FIELD_ERROR_STYLE : undefined}
+                  aria-invalid={!!(rowErrors[row.id]?.rmk || rowErrors[row.id]?.quantity)}
+                  title={rowErrors[row.id]?.rmk || rowErrors[row.id]?.quantity}
                   onChange={(e) => handleInputChange(row.id, 'rmk', e.target.value)}
                 />
               </td>
@@ -756,6 +1057,12 @@ function Dispatch() {
                   className="item-input"
                   value={row.rmd}
                   placeholder="Quantity"
+                  ref={(el) => {
+                    campusInputRefs.current[`${row.id}-rmd`] = el;
+                  }}
+                  style={rowErrors[row.id]?.rmd || rowErrors[row.id]?.quantity ? FIELD_ERROR_STYLE : undefined}
+                  aria-invalid={!!(rowErrors[row.id]?.rmd || rowErrors[row.id]?.quantity)}
+                  title={rowErrors[row.id]?.rmd || rowErrors[row.id]?.quantity}
                   onChange={(e) => handleInputChange(row.id, 'rmd', e.target.value)}
                 />
               </td>
@@ -765,6 +1072,12 @@ function Dispatch() {
                   className="item-input"
                   value={row.rmkcet}
                   placeholder="Quantity"
+                  ref={(el) => {
+                    campusInputRefs.current[`${row.id}-rmkcet`] = el;
+                  }}
+                  style={rowErrors[row.id]?.rmkcet || rowErrors[row.id]?.quantity ? FIELD_ERROR_STYLE : undefined}
+                  aria-invalid={!!(rowErrors[row.id]?.rmkcet || rowErrors[row.id]?.quantity)}
+                  title={rowErrors[row.id]?.rmkcet || rowErrors[row.id]?.quantity}
                   onChange={(e) => handleInputChange(row.id, 'rmkcet', e.target.value)}
                 />
               </td>
@@ -774,6 +1087,12 @@ function Dispatch() {
                   className="item-input"
                   value={row.school}
                   placeholder="Quantity"
+                  ref={(el) => {
+                    campusInputRefs.current[`${row.id}-school`] = el;
+                  }}
+                  style={rowErrors[row.id]?.school || rowErrors[row.id]?.quantity ? FIELD_ERROR_STYLE : undefined}
+                  aria-invalid={!!(rowErrors[row.id]?.school || rowErrors[row.id]?.quantity)}
+                  title={rowErrors[row.id]?.school || rowErrors[row.id]?.quantity}
                   onChange={(e) => handleInputChange(row.id, 'school', e.target.value)}
                 />
               </td>
