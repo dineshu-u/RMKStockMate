@@ -6,7 +6,6 @@ import Dispatch from "./Components/Dispatch";
 import Purchase from "./Components/Purchase.jsx";
 import AvailableStock from "./Components/AvailableStock.jsx";
 import Reports from "./Components/Reports.jsx";
-import AddItems from "./Components/AddItems.jsx";
 import PrintMonthlyReport from "./Components/PrintMonthlyReport.jsx";
 import PrintCategoryReport from "./Components/PrintCategoryReport.jsx";
 import PrintItemReport from "./Components/PrintItemReport.jsx";
@@ -25,6 +24,7 @@ import AgentDrawer from "./Components/AgentDrawer.jsx";
 import UndoToast from "./Components/UndoToast.jsx";
 import RecentlyDeleted from "./Components/RecentlyDeleted.jsx";
 import RecentlyDeletedDetail from "./Components/RecentlyDeletedDetail.jsx";
+import OrderLists from "./Components/OrderLists.jsx";
 
 // AI Assistant is kept in the codebase but hidden from client screens
 // for now. To bring it back: flip this to true (one-line change) — the
@@ -57,7 +57,6 @@ function App() {
             <Route path="available" element={<AvailableStock />} />
             <Route path="stocks" element={<AvailableStock />} />
             <Route path="reports" element={<Reports />} />
-            <Route path="add" element={<AddItems />} />
             <Route path="reports/monthly" element={<PrintMonthlyReport />} />
             <Route path="reports/category-wise" element={<PrintCategoryReport />} />
             <Route path="reports/item-wise" element={<PrintItemReport />} />
@@ -74,6 +73,7 @@ function App() {
             <Route path="recently-deleted/:type" element={<RecentlyDeletedDetail/>} />
             <Route path="attendance" element={<Attendance />} />
             <Route path="attendance-report" element={<PrintAttendanceReport />} />
+            <Route path="order-lists" element={<OrderLists />} />
           </Route>
         </Routes>
         {/* "Ask Assistant" drawer — only renders on /dashboard pages.

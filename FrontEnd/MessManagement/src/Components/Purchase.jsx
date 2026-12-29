@@ -386,6 +386,7 @@ const Purchase = () => {
   const numRecordsRef = useRef(null);
   const [date, setDate] = useState(null);
   const [items, setItems] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(false);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [isHydrated, setIsHydrated] = useState(false);
@@ -395,6 +396,10 @@ const Purchase = () => {
   const [dateError, setDateError] = useState(false);
   const rowRefs = useRef({});
   const dateRef = useRef(null);
+  // Inline item creation: the typed text that has no match (drives the "+ Add"
+  // option) and the row whose "+ Add" dialog is currently open.
+  const [createQuery, setCreateQuery] = useState('');
+  const [creatingRowId, setCreatingRowId] = useState(null);
   // Live available stock, derived fresh from the server — never stored
   // in rows or drafts, and refreshed without touching typed rows.
   const [stockMap, setStockMap] = useState(() => new Map());
@@ -488,12 +493,123 @@ const Purchase = () => {
         console.error("Error fetching items:", error);
       }
     };
+    const fetchCategories = async () => {
+      try {
+        const response = await axios.get(`${API_BASE_URL}/addItems/getCategory`);
+        setCategories(Array.isArray(response.data) ? response.data : []);
+      } catch (error) {
+        console.warn('Could not load item categories.', error);
+      }
+    };
     fetchItems();
+    fetchCategories();
   }, []);
 
   const fetchCategoryForItem = (itemName) => {
     const item = items.find(i => i.item === itemName);
     return item ? item.category : '';
+  };
+
+  // Autocomplete option list shared by every row's item picker. Mirrors the
+  // SearchableSelect "+ Add" pattern used for Meal Type in AddEvent: when the
+  // typed name has no exact match in the catalogue, append a compact
+  // "+ Add "<typed>"" option so the user can create it inline.
+  const createQueryMemo = String(createQuery ?? '').trim();
+  const hasExactMatch = Boolean(createQueryMemo) && items.some((i) => String(i.item).trim().toLowerCase() === createQueryMemo.toLowerCase());
+  const showCreateOption = Boolean(createQueryMemo) && !hasExactMatch && creatingRowId === null;
+  const autocompleteOptions = useMemo(() => {
+    const filtered = itemFilterOptions(items, { inputValue: createQueryMemo });
+    return showCreateOption
+      ? [...filtered, { __createOption: true, item: `+ Add "${escapeHtml(createQueryMemo)}"` }]
+      : filtered;
+  }, [items, createQueryMemo, showCreateOption]);
+
+  // Inline "+ Add "<item>"" creation: opens a compact SweetAlert2 popup (Item
+  // Name pre-filled + Category selector), saves via POST /addItems/insert,
+  // then adds the new item to the catalogue and auto-selects it in this row.
+  const handleCreateItem = async (rowId, typedName) => {
+    document.activeElement?.blur();
+    setCreatingRowId(rowId);
+    setCreateQuery('');
+    let result;
+    try {
+      result = await Swal.fire({
+        title: 'Add New Item',
+        html: `
+          <div style="display:flex;flex-direction:column;gap:9px;text-align:left">
+            <label style="display:block;font-weight:600;font-size:0.9rem;margin-bottom:2px">Item Name</label>
+            <input id="purchase-swal-item-name" class="swal2-input" value="${escapeHtml(String(typedName ?? ''))}" style="margin:0;width:100%;box-sizing:border-box;padding:6px">
+            <label style="display:block;font-weight:600;font-size:0.9rem;margin-bottom:2px">Category</label>
+            <select id="purchase-swal-item-category" class="swal2-input" style="margin:0;width:100%;box-sizing:border-box;padding:6px">
+              ${categories.map((c) => `<option value="${escapeHtml(String(c.category))}">${escapeHtml(String(c.category))}</option>`).join('')}
+            </select>
+          </div>
+        `,
+        focusConfirm: false,
+        showCancelButton: true,
+        confirmButtonText: 'Add Item',
+        confirmButtonColor: '#0f4c6c',
+        cancelButtonText: 'Cancel',
+        preConfirm: () => {
+          const name = document.getElementById('purchase-swal-item-name')?.value.trim();
+          const category = document.getElementById('purchase-swal-item-category')?.value;
+          if (!name) {
+            Swal.showValidationMessage('Item name is required.');
+            return false;
+          }
+          if (!category) {
+            Swal.showValidationMessage('Please choose a category.');
+            return false;
+          }
+          return { name, category };
+        },
+      });
+    } catch {
+      result = undefined;
+    }
+    if (!result || !result.isConfirmed) {
+      setCreatingRowId(null);
+      return;
+    }
+
+    const { name, category } = result.value;
+
+    // Client-side duplicate check (case-insensitive) before hitting the server.
+    if (items.some((i) => String(i.item).trim().toLowerCase() === name.toLowerCase())) {
+      toast.info(`"${name}" already exists — select it from the list instead.`);
+      setCreatingRowId(null);
+      return;
+    }
+
+    try {
+      const response = await axios.post(`${API_BASE_URL}/addItems/insert`, {
+        itemName: name,
+        category,
+      });
+
+      const created = { item: name, category };
+      setItems((prev) => [...prev, created]);
+      // Auto-select the new item in the row that asked for it and clear any
+      // field highlight on that row.
+      handleInputChange(rowId, 'item', name);
+      clearRowFieldError(rowId, 'item');
+      window.dispatchEvent(new CustomEvent('stockmate:stock-updated'));
+      toast.success(`"${name}" added.`);
+
+      // Surface a duplicate only if the backend reports one.
+      if (response.data?.duplicate) {
+        toast.info(response.data.message || `"${name}" already existed; it has been selected.`);
+      }
+    } catch (error) {
+      if (error?.response?.status === 400) {
+        toast.info(`"${name}" already exists — select it from the list instead.`);
+      } else {
+        console.error('Error creating item:', error);
+        toast.error('Could not add the item. Please try again.');
+      }
+    } finally {
+      setCreatingRowId(null);
+    }
   };
   const handleDeleteRow = (id) => {
     setRows(prevRows => prevRows.filter(row => row.id !== id));
@@ -785,11 +901,14 @@ const Purchase = () => {
             >
               <td className="sno">{row.sno}</td>
               <td className="item-cell">
+                {/* Item picker: real matches plus the compact "+ Add "<typed>"" option
+                   when the typed name has no match (computed above as
+                   `autocompleteOptions`, mirroring AddEvent's Meal Type pattern). */}
                 <Autocomplete
                   size="small"
                   fullWidth
                   autoHighlight
-                  filterOptions={itemFilterOptions}
+                  filterOptions={(options) => options}
                   sx={{
                     minWidth: 300,
                     '& .MuiAutocomplete-inputRoot': { height: 'auto', minHeight: 40, alignItems: 'flex-start' },
@@ -803,11 +922,26 @@ const Purchase = () => {
                         }
                       : {}),
                   }}
-                  options={items}
+                  options={autocompleteOptions}
                   value={items.find((i) => i.item === row.item) || null}
-                  onChange={(_e, newVal) => handleInputChange(row.id, 'item', newVal ? newVal.item : '')}
-                  getOptionLabel={(option) => (option.category ? `${option.item} (${option.category})` : option.item)}
-                  isOptionEqualToValue={(option, val) => option.item === val.item}
+                  onInputChange={(_e, value, reason) => {
+                    setCreateQuery(reason === 'input' ? String(value ?? '') : '');
+                  }}
+                  onChange={(_e, newVal) => {
+                    if (newVal?.__createOption) {
+                      handleCreateItem(row.id, createQuery);
+                      return;
+                    }
+                    handleInputChange(row.id, 'item', newVal ? newVal.item : '');
+                  }}
+                  getOptionLabel={(option) => option.__createOption
+                    ? option.item
+                    : (option.category ? `${option.item} (${option.category})` : option.item)}
+                  isOptionEqualToValue={(option, val) => {
+                    if (option.__createOption) return false;
+                    if (!val) return false;
+                    return option.item === val.item;
+                  }}
                   renderInput={(params) => (
                     <TextField
                       {...params}

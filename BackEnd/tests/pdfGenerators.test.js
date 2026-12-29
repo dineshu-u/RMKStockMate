@@ -9,6 +9,7 @@ const {
   generateAttendancePDF,
   generateAllExpensesPDF,
   generateWeeklyExpensePDF,
+  generateOrderSheetPDF,
 } = require('../utils/pdfGenerators');
 
 const period = (rmk, rmd, rmkcet, school, issued) => ({
@@ -196,6 +197,36 @@ test('generateWeeklyExpensePDF handles Rs. 0 / empty / NaN data cleanly', async 
     weeklyCategories: [{ name: 'BROKEN', value: NaN }],
   });
   for (const buf of [empty, noData, nanData]) assertSinglePagePDF(buf);
+});
+
+test('generateOrderSheetPDF produces valid purchase PDFs and guards NaN/bad data', async () => {
+  const purchase = await generateOrderSheetPDF({
+    sheet: { list_type: 'purchase', order_date: '2026-12-27', required_date: '2027-01-02' },
+    entries: [
+      { item_name: 'TURMERIC POWDER', category: 'POOJA ITEMS', unit: 'kg', quantities: { rmk: 50, sdpc: 2.5 }, row_total: 9999 },
+      { item_name: 'BROKEN ROW', category: 'POOJA ITEMS', quantities: { rmk: 'abc', rmd: NaN }, row_total: undefined },
+      { item_name: 'TOOR DAL', category: 'DAL & SPICES', unit: 'kg', quantities: '{"rmk":1000}' },
+    ],
+  });
+  const soap = await generateOrderSheetPDF({
+    sheet: { list_type: 'soap', order_date: '2026-12-06' },
+    entries: [{ item_name: 'KITCHEN COOK', quantities: { rmk: 55, directOther: 3 } }],
+  });
+  const empty = await generateOrderSheetPDF({});
+  const nanOnly = await generateOrderSheetPDF({ entries: [{ item_name: null, quantities: { rmk: Infinity } }] });
+  const many = await generateOrderSheetPDF({
+    sheet: { list_type: 'purchase', order_date: '2026-12-27' },
+    entries: Array.from({ length: 250 }, (_, i) => ({
+      item_name: `ITEM ${i + 1}`,
+      category: i % 50 === 0 ? `CAT ${i}` : undefined,
+      unit: 'kg',
+      quantities: { rmk: i + 1 },
+    })),
+  });
+  for (const buf of [purchase, soap, empty, nanOnly, many]) {
+    assert.ok(Buffer.isBuffer(buf) && buf.length > 500, `expected a real PDF, got ${buf && buf.length}`);
+    assert.equal(buf.slice(0, 5).toString('ascii'), '%PDF-');
+  }
 });
 
 test('generateVendorListPDF produces valid PDFs for populated and empty lists', async () => {

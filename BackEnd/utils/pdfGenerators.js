@@ -5,6 +5,12 @@ const {
   formatEventMealTime,
   sortMealsByTypeOrder,
 } = require('./eventMenuSections');
+const {
+  columnsForListType,
+  parseOrderListType,
+  parseQuantitiesJson,
+  formatOrderNumber,
+} = require('./orderLists');
 
 const PDF_DEBUG = process.env.PDF_DEBUG === '1' || !!process.env.PDF_DEBUG_DIR;
 
@@ -2585,7 +2591,221 @@ async function generateWeeklyExpensePDF(data = {}, options = {}) {
   return await docToBuffer(doc);
 }
 
+// Order Lists PDF (Purchase Order / Soap List): A4 landscape with the
+// RMK header, Order/Required dates, category subheader rows, every
+// institution column, unit (purchase only), row totals, column totals
+// and the grand total. Quantities/totals are recomputed here from the
+// entry quantities (a stored row_total is only a fallback when the
+// quantities sum to zero), and every rect/position is finite-guarded
+// so malformed rows (NaN, missing fields) can never crash the draw.
+async function generateOrderSheetPDF(reportData = {}, info = {}) {
+  const data = reportData && typeof reportData === 'object' ? reportData : {};
+  const sheet =
+    data.sheet && typeof data.sheet === 'object' && !Array.isArray(data.sheet) ? data.sheet : data;
+  const entriesRaw = Array.isArray(data.entries)
+    ? data.entries
+    : Array.isArray(sheet.entries)
+      ? sheet.entries
+      : [];
+  const listType =
+    parseOrderListType(info.listType || sheet.list_type || sheet.listType) || 'purchase';
+  const columnsInput = info.columns || data.columns || sheet.columns || columnsForListType(listType);
+  const columns = (Array.isArray(columnsInput) ? columnsInput : [])
+    .filter((c) => c && c.key && c.label)
+    .map((c) => ({ key: String(c.key), label: String(c.label) }));
+  const cols = columns.length ? columns : columnsForListType(listType);
+  const showUnit = typeof info.showUnit === 'boolean' ? info.showUnit : listType === 'purchase';
+  const title = info.title || (listType === 'soap' ? 'SOAP LIST' : 'PURCHASE ORDER LIST');
+
+  const entries = entriesRaw.map((raw) => {
+    const entry = raw && typeof raw === 'object' ? raw : {};
+    const quantities = parseQuantitiesJson(entry.quantities);
+    let computed = 0;
+    cols.forEach((col) => {
+      computed += expNum(quantities[col.key]);
+    });
+    const stored = expNum(entry.row_total ?? entry.rowTotal);
+    return {
+      itemName: String(entry.item_name || entry.itemName || entry.item || '-'),
+      category: entry.category ? String(entry.category) : null,
+      unit: String(entry.unit || entry.catalog_default_unit || entry.default_unit || ''),
+      quantities,
+      rowTotal: computed > 0 ? computed : stored,
+    };
+  });
+  const columnTotals = cols.map((col) =>
+    entries.reduce((sum, e) => sum + expNum(e.quantities[col.key]), 0)
+  );
+  const grandTotal = columnTotals.reduce((sum, v) => sum + v, 0);
+
+  const doc = createDoc(true); // A4 landscape
+  const MARGIN = 40;
+  const PAGE_W = 841.89;
+  const PAGE_H = 595.28;
+  const usableW = expFinite(PAGE_W - 2 * MARGIN, 761.89);
+
+  drawExpenseHeader(doc, title);
+
+  let y = 126;
+  doc.font('Helvetica-Bold').fontSize(10).fillColor(RMK_DARK);
+  doc.text(`Order Date: ${sheet.order_date || sheet.orderDate || '-'}`, MARGIN, y, {
+    width: usableW / 2,
+    align: 'left',
+    lineBreak: false,
+  });
+  doc.text(`Required Date: ${sheet.required_date || sheet.requiredDate || '-'}`, MARGIN + usableW / 2, y, {
+    width: usableW / 2,
+    align: 'right',
+    lineBreak: false,
+  });
+  y += 16;
+  if (sheet.notes) {
+    doc.font('Helvetica').fontSize(9).fillColor('#334155').text(`Notes: ${String(sheet.notes)}`, MARGIN, y, {
+      width: usableW,
+      align: 'left',
+      lineBreak: false,
+    });
+    y += 14;
+  }
+  y += 6;
+
+  // Column geometry, finite-guarded: S.NO | ITEMS | UNIT? | institutions | ROW TOTAL
+  const snoW = 36;
+  const unitW = showUnit ? 52 : 0;
+  const totalW = 68;
+  let instW = (usableW - snoW - unitW - totalW - 220) / Math.max(1, cols.length);
+  if (!(instW > 0) || !Number.isFinite(instW)) instW = 52;
+  instW = Math.max(30, Math.min(64, instW));
+  const itemsW = usableW - snoW - unitW - totalW - instW * cols.length;
+  const colWidths = [snoW, itemsW, ...(showUnit ? [unitW] : []), ...cols.map(() => instW), totalW];
+  const colXs = [];
+  {
+    let cx = MARGIN;
+    colWidths.forEach((w) => {
+      colXs.push(expFinite(cx, MARGIN));
+      cx += expFinite(w, 0);
+    });
+  }
+
+  const cell = (colIndex, cyRaw, hRaw, bg, text, opts = {}) => {
+    const cx = colXs[colIndex];
+    const cw = expFinite(colWidths[colIndex], 0);
+    const cy = expFinite(cyRaw, -1);
+    const ch = expFinite(hRaw, 0);
+    if (!(cx >= 0) || !(cy >= 0) || !(cw > 0) || !(ch > 0)) return;
+    doc.rect(cx, cy, cw, ch).fillAndStroke(bg, RMK_TABLE_BORDER);
+    const msg = fitExpenseText(doc, text ?? '', Math.max(10, cw - 8), opts.size || 8.5, opts.bold);
+    doc.font(msg.fontName)
+      .fontSize(msg.size)
+      .fillColor(opts.color || '#1e293b')
+      .text(msg.text, cx + 4, cy + Math.max(0, (ch - msg.size) / 2) + 0.5, {
+        width: Math.max(1, cw - 8),
+        align: opts.align || 'left',
+        lineBreak: false,
+      });
+  };
+
+  const HEADER_H = 22;
+  const drawHeaderRow = () => {
+    const labels = ['S.NO', 'ITEMS', ...(showUnit ? ['UNIT'] : []), ...cols.map((c) => c.label), 'ROW TOTAL'];
+    labels.forEach((label, i) => {
+      cell(i, y, HEADER_H, RMK_DARK, label, {
+        bold: true,
+        color: '#ffffff',
+        size: 8,
+        align: i >= 2 ? 'center' : 'left',
+      });
+    });
+    y += HEADER_H;
+  };
+
+  const ensureSpace = (h) => {
+    if (expFinite(y, 0) + h > PAGE_H - MARGIN) {
+      doc.addPage();
+      y = MARGIN + 4;
+      drawHeaderRow();
+    }
+  };
+
+  drawHeaderRow();
+
+  if (!entries.length) {
+    ensureSpace(16);
+    const spanW = colWidths.reduce((s, w) => s + expFinite(w, 0), 0);
+    if (spanW > 0) {
+      doc.rect(MARGIN, y, spanW, 16).fillAndStroke('#ffffff', RMK_TABLE_BORDER);
+      doc.font('Helvetica').fontSize(9).fillColor('#64748b')
+        .text('No items in this order list.', MARGIN + 6, y + 4, { width: spanW - 12, lineBreak: false });
+    }
+    y += 16;
+  }
+
+  let lastCategory = undefined;
+  entries.forEach((entry, idx) => {
+    if (entry.category && entry.category !== lastCategory) {
+      ensureSpace(18);
+      const spanW = colWidths.reduce((s, w) => s + expFinite(w, 0), 0);
+      if (spanW > 0 && expFinite(y, -1) >= 0) {
+        doc.rect(MARGIN, y, spanW, 18).fillAndStroke('#e2e8f0', RMK_TABLE_BORDER);
+        const msg = fitExpenseText(doc, entry.category, spanW - 12, 9, true);
+        doc.font(msg.fontName).fontSize(msg.size).fillColor(RMK_DARK)
+          .text(msg.text, MARGIN + 6, y + Math.max(0, (18 - msg.size) / 2) + 0.5, {
+            width: Math.max(1, spanW - 12),
+            align: 'left',
+            lineBreak: false,
+          });
+      }
+      y += 18;
+    }
+    lastCategory = entry.category || lastCategory;
+
+    ensureSpace(15);
+    const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+    let ci = 0;
+    cell(ci++, y, 15, bg, String(idx + 1), { align: 'center' });
+    cell(ci++, y, 15, bg, entry.itemName, { align: 'left' });
+    if (showUnit) cell(ci++, y, 15, bg, entry.unit, { align: 'center' });
+    cols.forEach((col) => {
+      const q = expNum(entry.quantities[col.key]);
+      cell(ci++, y, 15, bg, q > 0 ? formatOrderNumber(q) : '', { align: 'right' });
+    });
+    cell(ci++, y, 15, bg, formatOrderNumber(entry.rowTotal), { align: 'right', bold: true });
+    y += 15;
+  });
+
+  // Totals row: label spans S.NO..UNIT, then column totals + grand total.
+  ensureSpace(18);
+  y += 2;
+  const labelSpanCount = 2 + (showUnit ? 1 : 0);
+  const labelSpanW = colWidths.slice(0, labelSpanCount).reduce((s, w) => s + expFinite(w, 0), 0);
+  if (labelSpanW > 0 && expFinite(y, -1) >= 0) {
+    doc.rect(MARGIN, y, labelSpanW, 18).fillAndStroke('#f1f5f9', RMK_TABLE_BORDER);
+    doc.font('Helvetica-Bold').fontSize(9).fillColor(RMK_DARK)
+      .text('TOTAL', MARGIN + 6, y + Math.max(0, (18 - 9) / 2) + 0.5, {
+        width: Math.max(1, labelSpanW - 12),
+        align: 'right',
+        lineBreak: false,
+      });
+  }
+  let ci = labelSpanCount;
+  columnTotals.forEach((total) => {
+    cell(ci++, y, 18, '#f1f5f9', formatOrderNumber(total), { align: 'right', bold: true, size: 9 });
+  });
+  cell(ci++, y, 18, '#e2e8f0', formatOrderNumber(grandTotal), { align: 'right', bold: true, size: 9.5 });
+  y += 18;
+
+  doc.font('Helvetica-Bold').fontSize(10).fillColor(RMK_DARK)
+    .text(`Grand Total: ${formatOrderNumber(grandTotal)}`, MARGIN, y + 10, {
+      width: usableW,
+      align: 'right',
+      lineBreak: false,
+    });
+  doc.fillColor('#000000');
+  return await docToBuffer(doc);
+}
+
 module.exports = {
+  generateOrderSheetPDF,
   generateAllExpensesPDF,
   generateWeeklyExpensePDF,
   generateCategoryComparisonPDF,

@@ -5,11 +5,10 @@ import purchase from '../assets/purchase.png';
 import dispatch from '../assets/dispatch.png';
 import Available from '../assets/Available.png';
 import reports from '../assets/reports.png';
-import add from '../assets/add.png';
 import menu from '../assets/menu.png';
 import view from '../assets/view.png';
 import dashboard from '../assets/dashboard.png';
-import { FaUserCheck, FaClipboardList, FaStore, FaCamera, FaTrash } from 'react-icons/fa';
+import { FaUserCheck, FaClipboardList, FaListAlt, FaStore, FaCamera, FaTrash } from 'react-icons/fa';
 const SidebarContainer = styled.div`
   background-color: white;
   /* Sticky below the navbar: stays put while the main page scrolls as the
@@ -188,10 +187,10 @@ const SideBar = ({ mobileOpen = false, onClose }) => {
             Reports
           </Link>
         </SidebarItem>
-        {role!=="Viewer" && (<SidebarItem className={isActive('/dashboard/add')}>
-          <Link to="add">
-            <img src={add} alt="Add Items" />
-            Add Items
+        {role !== "Viewer" && (<SidebarItem className={isActive('/dashboard/order-lists')}>
+          <Link to="order-lists">
+            <FaListAlt size={30} color="currentColor" />
+            Order Lists
           </Link>
         </SidebarItem>)}
         {role!=="Viewer" &&  (<SidebarItem className={isActive('/dashboard/addevents')}>

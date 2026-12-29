@@ -27,6 +27,7 @@ const draftsRtr = require('./Routes/drafts');
 // const agentRtr = require('./Routes/Agent');
 const emailsRtr = require('./Routes/Emails');
 const recentlyDeletedRtr = require('./Routes/recentlyDeleted');
+const orderListsRtr = require('./Routes/orderLists');
 const { ensureSoftDeleteColumns, startTrashCleanup } = require('./utils/trash');
 const { requireAuth } = require('./middleware/auth');
 const db = require('./db');
@@ -65,6 +66,7 @@ app.use('/emails', requireAuth, emailsRtr);
 // 30-day Recently Deleted (Trash): restore / permanent-delete / empty
 // for Purchase, Dispatch, Events and Gallery (see utils/trash.js).
 app.use('/recently-deleted', requireAuth, recentlyDeletedRtr);
+app.use('/order-lists', requireAuth, orderListsRtr);
 // Note: vendor routes live under /event/vendors (protected above).
 
 const JWT_SECRET = process.env.JWT_SECRET;
