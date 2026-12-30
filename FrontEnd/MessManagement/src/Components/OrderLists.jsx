@@ -80,6 +80,69 @@ const TAB_CONFIG = {
   },
 };
 
+const SOAP_CAMPUS_KEYS = SOAP_COLUMNS.slice(0, 8).map((c) => c.key);
+
+// Dynamic Soap List Summary Breakdown helper.
+// Accepts normalized rows: [{ item_name, quantities: { colKey: number|string }, rowTotal?: number }]
+const computeSoapSummary = (rows = []) => {
+  const campusTotal = rows.reduce((sum, r) => {
+    return (
+      sum +
+      SOAP_CAMPUS_KEYS.reduce((s, key) => {
+        const n = parseFloat(r.quantities?.[key]);
+        return s + (Number.isFinite(n) && n > 0 ? n : 0);
+      }, 0)
+    );
+  }, 0);
+
+  const getRowTotal = (r) => {
+    if (Number.isFinite(r.rowTotal)) return r.rowTotal;
+    return SOAP_COLUMNS.reduce((s, col) => {
+      const n = parseFloat(r.quantities?.[col.key]);
+      return s + (Number.isFinite(n) && n > 0 ? n : 0);
+    }, 0);
+  };
+
+  const findRow = (targetName) =>
+    rows.find((r) => String(r.item_name || '').trim().toLowerCase() === targetName.toLowerCase());
+
+  const siteWorkRow = findRow('SITE WORK DRIVERS');
+  const petrolBunkRow = findRow('PETROL BUNK');
+  const stpRow = findRow('STP');
+  const markerRow = findRow('MARKER');
+  const canalWorkersRow = findRow('Canal Workers');
+
+  const knownSet = new Set(['site work drivers', 'petrol bunk', 'stp', 'marker', 'canal workers']);
+  const extraDirectOther = rows.reduce((sum, r) => {
+    const name = String(r.item_name || '').trim().toLowerCase();
+    if (knownSet.has(name)) return sum;
+    const n = parseFloat(r.quantities?.directOther);
+    return sum + (Number.isFinite(n) && n > 0 ? n : 0);
+  }, 0);
+
+  const siteWorkDrivers = siteWorkRow ? getRowTotal(siteWorkRow) : 0;
+  const petrolBunk = petrolBunkRow ? getRowTotal(petrolBunkRow) : 0;
+  const stp = stpRow ? getRowTotal(stpRow) : 0;
+  const marker = markerRow ? getRowTotal(markerRow) : 0;
+  const canalWorkers = canalWorkersRow ? getRowTotal(canalWorkersRow) : 0;
+  const canalWorkersLabel = canalWorkersRow?.item_name || 'Canal Workers';
+
+  const subtotal = campusTotal + siteWorkDrivers + petrolBunk + stp + marker;
+  const grandTotal = subtotal + canalWorkers + extraDirectOther;
+
+  return {
+    campusTotal,
+    siteWorkDrivers,
+    petrolBunk,
+    stp,
+    marker,
+    subtotal,
+    canalWorkersLabel,
+    canalWorkers,
+    grandTotal,
+  };
+};
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const blankTabState = () => ({
@@ -1834,6 +1897,15 @@ function OrderLists() {
     return { columnTotals: totals, grandTotal: grand };
   }, [catalog, columns, tabState.entries]);
 
+  const soapSummary = useMemo(() => {
+    if (activeTab !== 'soap') return null;
+    const rows = catalog.map((item) => ({
+      item_name: item.item_name,
+      quantities: tabState.entries[item.id]?.quantities || {},
+    }));
+    return computeSoapSummary(rows);
+  }, [activeTab, catalog, tabState.entries]);
+
   // Stable ref-based handlers: memoized rows must receive identical
   // callback references on every render or React.memo cannot bail out.
   const handleQtyChange = useCallback((itemId, columnKey, value) => {
@@ -2174,6 +2246,17 @@ function OrderLists() {
         ...columns.map((col) => columnTotals[col.key] || 0),
         grandTotal,
       ]);
+      if (activeTab === 'soap' && soapSummary) {
+        rows.push([]);
+        rows.push(['TOTAL', soapSummary.campusTotal]);
+        rows.push(['SITE WORK DRIVERS', soapSummary.siteWorkDrivers]);
+        rows.push(['PETROL BUNK', soapSummary.petrolBunk]);
+        rows.push(['STP', soapSummary.stp]);
+        rows.push(['MARKER', soapSummary.marker]);
+        rows.push(['', soapSummary.subtotal]);
+        rows.push([soapSummary.canalWorkersLabel, soapSummary.canalWorkers]);
+        rows.push(['', soapSummary.grandTotal]);
+      }
     }
 
     const ws = XLSX.utils.aoa_to_sheet(rows);
@@ -2658,6 +2741,24 @@ function OrderLists() {
       );
       const grand = colTotals.reduce((s, v) => s + v, 0);
       rows.push(['', 'TOTAL', ...(showUnit ? [''] : []), ...colTotals, grand]);
+      if (isSoap) {
+        const aggSummary = computeSoapSummary(
+          aggregateReport.entries.map((e) => ({
+            item_name: e.item_name,
+            quantities: e.quantities || {},
+            rowTotal: Number(e.row_total),
+          }))
+        );
+        rows.push([]);
+        rows.push(['TOTAL', aggSummary.campusTotal]);
+        rows.push(['SITE WORK DRIVERS', aggSummary.siteWorkDrivers]);
+        rows.push(['PETROL BUNK', aggSummary.petrolBunk]);
+        rows.push(['STP', aggSummary.stp]);
+        rows.push(['MARKER', aggSummary.marker]);
+        rows.push(['', aggSummary.subtotal]);
+        rows.push([aggSummary.canalWorkersLabel, aggSummary.canalWorkers]);
+        rows.push(['', aggSummary.grandTotal]);
+      }
     }
     const ws = XLSX.utils.aoa_to_sheet(rows);
     ws['!cols'] = [{ wch: 8 }, { wch: 38 }, ...(showUnit ? [{ wch: 10 }] : []), ...aggCols.map(() => ({ wch: 14 })), ...(showTotals ? [{ wch: 12 }] : [])];
@@ -3006,6 +3107,67 @@ function OrderLists() {
                   )}
                 </ItemTable>
               </TableScroll>
+              {isSoap && (() => {
+                const aggSummary = computeSoapSummary(
+                  aggregateReport.entries.map((e) => ({
+                    item_name: e.item_name,
+                    quantities: e.quantities || {},
+                    rowTotal: Number(e.row_total),
+                  }))
+                );
+                return (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
+                    <table
+                      style={{
+                        borderCollapse: 'collapse',
+                        minWidth: 290,
+                        fontSize: 13.5,
+                        color: '#0f172a',
+                        background: '#ffffff',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: 6,
+                        overflow: 'hidden',
+                        boxShadow: '0 1px 3px rgba(15, 23, 42, 0.06)',
+                      }}
+                    >
+                      <tbody>
+                        <tr>
+                          <td style={{ padding: '6px 14px', fontWeight: 600 }}>TOTAL</td>
+                          <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(aggSummary.campusTotal)}</td>
+                        </tr>
+                        <tr>
+                          <td style={{ padding: '6px 14px' }}>SITE WORK DRIVERS</td>
+                          <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(aggSummary.siteWorkDrivers)}</td>
+                        </tr>
+                        <tr>
+                          <td style={{ padding: '6px 14px' }}>PETROL BUNK</td>
+                          <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(aggSummary.petrolBunk)}</td>
+                        </tr>
+                        <tr>
+                          <td style={{ padding: '6px 14px' }}>STP</td>
+                          <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(aggSummary.stp)}</td>
+                        </tr>
+                        <tr>
+                          <td style={{ padding: '6px 14px' }}>MARKER</td>
+                          <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(aggSummary.marker)}</td>
+                        </tr>
+                        <tr style={{ borderTop: '1.5px solid #334155', fontWeight: 700, background: '#f8fafc' }}>
+                          <td style={{ padding: '6px 14px' }} />
+                          <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(aggSummary.subtotal)}</td>
+                        </tr>
+                        <tr>
+                          <td style={{ padding: '6px 14px' }}>{aggSummary.canalWorkersLabel}</td>
+                          <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(aggSummary.canalWorkers)}</td>
+                        </tr>
+                        <tr style={{ borderTop: '1.5px solid #0f172a', borderBottom: '2px solid #0f172a', fontWeight: 700, background: '#e2e8f0' }}>
+                          <td style={{ padding: '7px 14px' }} />
+                          <td style={{ padding: '7px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(aggSummary.grandTotal)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
             </>
           );
         })()
@@ -3409,6 +3571,58 @@ function OrderLists() {
               </tfoot>
             )}
           </ItemTable>
+          {activeTab === 'soap' && soapSummary && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14, paddingBottom: 8 }}>
+              <table
+                style={{
+                  borderCollapse: 'collapse',
+                  minWidth: 290,
+                  fontSize: 13.5,
+                  color: '#0f172a',
+                  background: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 6,
+                  overflow: 'hidden',
+                  boxShadow: '0 1px 3px rgba(15, 23, 42, 0.06)',
+                }}
+              >
+                <tbody>
+                  <tr>
+                    <td style={{ padding: '6px 14px', fontWeight: 600 }}>TOTAL</td>
+                    <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(soapSummary.campusTotal)}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '6px 14px' }}>SITE WORK DRIVERS</td>
+                    <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(soapSummary.siteWorkDrivers)}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '6px 14px' }}>PETROL BUNK</td>
+                    <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(soapSummary.petrolBunk)}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '6px 14px' }}>STP</td>
+                    <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(soapSummary.stp)}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '6px 14px' }}>MARKER</td>
+                    <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(soapSummary.marker)}</td>
+                  </tr>
+                  <tr style={{ borderTop: '1.5px solid #334155', fontWeight: 700, background: '#f8fafc' }}>
+                    <td style={{ padding: '6px 14px' }} />
+                    <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(soapSummary.subtotal)}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '6px 14px' }}>{soapSummary.canalWorkersLabel}</td>
+                    <td style={{ padding: '6px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(soapSummary.canalWorkers)}</td>
+                  </tr>
+                  <tr style={{ borderTop: '1.5px solid #0f172a', borderBottom: '2px solid #0f172a', fontWeight: 700, background: '#e2e8f0' }}>
+                    <td style={{ padding: '7px 14px' }} />
+                    <td style={{ padding: '7px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(soapSummary.grandTotal)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
         </TableScroll>
       )}
 
@@ -3518,9 +3732,59 @@ function OrderLists() {
                   )}
                 </PrintPreviewTable>
                 {config.showTotals && (
-                  <div style={{ textAlign: 'right', fontWeight: 700, color: '#164863', marginTop: 10, fontSize: 14 }}>
-                    {`Grand Total: ${fmtNum(previewGrandTotal)}`}
-                  </div>
+                  activeTab === 'soap' ? (() => {
+                    const pSummary = computeSoapSummary(
+                      previewEntries.map((e) => ({
+                        item_name: e.item_name,
+                        quantities: e.quantities || {},
+                        rowTotal: previewRowTotal(e) || Number(e.row_total || 0),
+                      }))
+                    );
+                    return (
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12, breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+                        <table style={{ borderCollapse: 'collapse', minWidth: 260, fontSize: 12, border: '1px solid #000' }}>
+                          <tbody>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', fontWeight: 600 }}>TOTAL</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pSummary.campusTotal)}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }}>SITE WORK DRIVERS</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pSummary.siteWorkDrivers)}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }}>PETROL BUNK</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pSummary.petrolBunk)}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }}>STP</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pSummary.stp)}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }}>MARKER</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pSummary.marker)}</td>
+                            </tr>
+                            <tr style={{ fontWeight: 700, borderTop: '2px solid #000' }}>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }} />
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pSummary.subtotal)}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }}>{pSummary.canalWorkersLabel}</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pSummary.canalWorkers)}</td>
+                            </tr>
+                            <tr style={{ fontWeight: 700, borderTop: '2px solid #000', borderBottom: '2px solid #000', background: '#f1f5f9' }}>
+                              <td style={{ padding: '5px 10px', border: '1px solid #000' }} />
+                              <td style={{ padding: '5px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pSummary.grandTotal)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })() : (
+                    <div style={{ textAlign: 'right', fontWeight: 700, color: '#164863', marginTop: 10, fontSize: 14 }}>
+                      {`Grand Total: ${fmtNum(previewGrandTotal)}`}
+                    </div>
+                  )
                 )}
             </>
           )}
@@ -3688,9 +3952,59 @@ function OrderLists() {
                   )}
                 </PrintPreviewTable>
                 {showTotals && (
-                  <div style={{ textAlign: 'right', fontWeight: 700, color: '#164863', marginTop: 10, fontSize: 14 }}>
-                    {`Grand Total: ${fmtNum(grand)}`}
-                  </div>
+                  isSoap ? (() => {
+                    const pAggSummary = computeSoapSummary(
+                      aggregateReport.entries.map((e) => ({
+                        item_name: e.item_name,
+                        quantities: e.quantities || {},
+                        rowTotal: Number(e.row_total),
+                      }))
+                    );
+                    return (
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12, breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+                        <table style={{ borderCollapse: 'collapse', minWidth: 260, fontSize: 12, border: '1px solid #000' }}>
+                          <tbody>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', fontWeight: 600 }}>TOTAL</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pAggSummary.campusTotal)}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }}>SITE WORK DRIVERS</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pAggSummary.siteWorkDrivers)}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }}>PETROL BUNK</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pAggSummary.petrolBunk)}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }}>STP</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pAggSummary.stp)}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }}>MARKER</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pAggSummary.marker)}</td>
+                            </tr>
+                            <tr style={{ fontWeight: 700, borderTop: '2px solid #000' }}>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }} />
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pAggSummary.subtotal)}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000' }}>{pAggSummary.canalWorkersLabel}</td>
+                              <td style={{ padding: '4px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pAggSummary.canalWorkers)}</td>
+                            </tr>
+                            <tr style={{ fontWeight: 700, borderTop: '2px solid #000', borderBottom: '2px solid #000', background: '#f1f5f9' }}>
+                              <td style={{ padding: '5px 10px', border: '1px solid #000' }} />
+                              <td style={{ padding: '5px 10px', border: '1px solid #000', textAlign: 'right' }}>{fmtNum(pAggSummary.grandTotal)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })() : (
+                    <div style={{ textAlign: 'right', fontWeight: 700, color: '#164863', marginTop: 10, fontSize: 14 }}>
+                      {`Grand Total: ${fmtNum(grand)}`}
+                    </div>
+                  )
                 )}
               </>
             );

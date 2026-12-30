@@ -2925,12 +2925,90 @@ async function generateOrderSheetPDF(reportData = {}, info = {}) {
     cell(ci++, y, 18, '#e2e8f0', formatOrderNumber(grandTotal), { align: 'right', bold: true, size: 9.5 });
     y += 18;
 
-    doc.font('Helvetica-Bold').fontSize(10).fillColor(RMK_DARK)
-      .text(`Grand Total: ${formatOrderNumber(grandTotal)}`, MARGIN, y + 10, {
-        width: usableW,
-        align: 'right',
-        lineBreak: false,
+    if (listType === 'soap') {
+      const campusCols = cols.filter((c) => c.key !== 'directOther').slice(0, 8);
+      const campusTotal = entries.reduce(
+        (sum, e) => sum + campusCols.reduce((s, c) => s + expNum(e.quantities[c.key]), 0),
+        0
+      );
+      const findEntry = (target) =>
+        entries.find((e) => String(e.itemName || '').trim().toLowerCase() === target.toLowerCase());
+      const siteWorkRow = findEntry('SITE WORK DRIVERS');
+      const petrolBunkRow = findEntry('PETROL BUNK');
+      const stpRow = findEntry('STP');
+      const markerRow = findEntry('MARKER');
+      const canalWorkersRow = findEntry('Canal Workers');
+      const knownSet = new Set(['site work drivers', 'petrol bunk', 'stp', 'marker', 'canal workers']);
+      const extraDirectOther = entries.reduce((sum, e) => {
+        const name = String(e.itemName || '').trim().toLowerCase();
+        if (knownSet.has(name)) return sum;
+        const n = expNum(e.quantities.directOther);
+        return sum + (n > 0 ? n : 0);
+      }, 0);
+
+      const siteWorkDrivers = siteWorkRow ? expNum(siteWorkRow.rowTotal) : 0;
+      const petrolBunk = petrolBunkRow ? expNum(petrolBunkRow.rowTotal) : 0;
+      const stp = stpRow ? expNum(stpRow.rowTotal) : 0;
+      const marker = markerRow ? expNum(markerRow.rowTotal) : 0;
+      const canalWorkers = canalWorkersRow ? expNum(canalWorkersRow.rowTotal) : 0;
+      const canalWorkersLabel = canalWorkersRow?.itemName || 'Canal Workers';
+      const subtotal = campusTotal + siteWorkDrivers + petrolBunk + stp + marker;
+      const summaryGrand = subtotal + canalWorkers + extraDirectOther;
+
+      const summaryRows = [
+        { label: 'TOTAL', value: campusTotal, bold: true },
+        { label: 'SITE WORK DRIVERS', value: siteWorkDrivers },
+        { label: 'PETROL BUNK', value: petrolBunk },
+        { label: 'STP', value: stp },
+        { label: 'MARKER', value: marker },
+        { label: '', value: subtotal, bold: true, topThick: true, bg: '#f8fafc' },
+        { label: canalWorkersLabel, value: canalWorkers },
+        { label: '', value: summaryGrand, bold: true, topThick: true, bottomThick: true, bg: '#e2e8f0' },
+      ];
+
+      const rowH = 15;
+      const boxH = summaryRows.length * rowH;
+      if (expFinite(y, 0) + 12 + boxH > PAGE_H - MARGIN) {
+        doc.addPage();
+        y = MARGIN + 4;
+      } else {
+        y += 12;
+      }
+
+      const labelW = 155;
+      const valW = 65;
+      const boxX = MARGIN + usableW - (labelW + valW);
+
+      summaryRows.forEach((sr) => {
+        const bg = sr.bg || '#ffffff';
+        doc.rect(boxX, y, labelW, rowH).fillAndStroke(bg, '#000000');
+        doc.rect(boxX + labelW, y, valW, rowH).fillAndStroke(bg, '#000000');
+        if (sr.topThick) {
+          doc.lineWidth(1.5).moveTo(boxX, y).lineTo(boxX + labelW + valW, y).stroke('#000000').lineWidth(0.5);
+        }
+        if (sr.bottomThick) {
+          doc.lineWidth(1.5).moveTo(boxX, y + rowH).lineTo(boxX + labelW + valW, y + rowH).stroke('#000000').lineWidth(0.5);
+        }
+        if (sr.label) {
+          doc.font(sr.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor('#0f172a')
+            .text(sr.label, boxX + 6, y + 3.5, { width: labelW - 12, align: 'left', lineBreak: false });
+        }
+        doc.font(sr.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor('#0f172a')
+          .text(formatOrderNumber(sr.value), boxX + labelW + 4, y + 3.5, {
+            width: valW - 10,
+            align: 'right',
+            lineBreak: false,
+          });
+        y += rowH;
       });
+    } else {
+      doc.font('Helvetica-Bold').fontSize(10).fillColor(RMK_DARK)
+        .text(`Grand Total: ${formatOrderNumber(grandTotal)}`, MARGIN, y + 10, {
+          width: usableW,
+          align: 'right',
+          lineBreak: false,
+        });
+    }
   }
   doc.fillColor('#000000');
   return await docToBuffer(doc);
