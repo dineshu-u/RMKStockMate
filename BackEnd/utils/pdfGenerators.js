@@ -2598,6 +2598,133 @@ async function generateWeeklyExpensePDF(data = {}, options = {}) {
 // entry quantities (a stored row_total is only a fallback when the
 // quantities sum to zero), and every rect/position is finite-guarded
 // so malformed rows (NaN, missing fields) can never crash the draw.
+// ---------------------------------------------------------------------
+// Other Orders PDF: stateless, zero-DB "Other Orders" order sheet.
+// Accepts { order_date, required_date, items: [{ item_name, quantity, unit }] }.
+// A4 landscape, RMK header, Order/Required dates, a bordered table
+// (S.No | ITEM NAME | QUANTITY | UNIT), per-row quantities, a Total Items /
+// Total Quantity footer row, and the same RMK footer. Every coordinate is
+// finite-guarded so malformed rows (NaN, missing fields) can never crash.
+// ---------------------------------------------------------------------
+async function generateOtherOrderPDF(data = {}) {
+  const itemsRaw = Array.isArray(data?.items) ? data.items : [];
+  const orderDate = String(data?.order_date || data?.orderDate || '-').slice(0, 10);
+
+  const entries = itemsRaw.map((raw, idx) => {
+    const entry = raw && typeof raw === 'object' ? raw : {};
+    const quantity = expNum(entry.quantity ?? entry.qty);
+    const itemName = String(entry.item_name || entry.itemName || entry.item || '-');
+    const unit = String(entry.unit || entry.units || '');
+    return {
+      serial: idx + 1,
+      itemName,
+      unit,
+      quantity,
+    };
+  });
+
+  const totalItems = entries.reduce((sum, e) => sum + (e.itemName !== '-' && e.quantity > 0 ? 1 : 0), 0);
+  const totalQuantity = entries.reduce((sum, e) => sum + e.quantity, 0);
+
+  const doc = createDoc(true); // A4 landscape
+  const MARGIN = 40;
+  const PAGE_W = 841.89;
+  const PAGE_H = 595.28;
+  const usableW = expFinite(PAGE_W - 2 * MARGIN, 761.89);
+
+  drawExpenseHeader(doc, 'OTHER ORDERS');
+
+  let y = 126;
+  doc.font('Helvetica-Bold').fontSize(10).fillColor(RMK_DARK);
+  doc.text(`Date: ${orderDate}`, MARGIN, y, {
+    width: usableW,
+    align: 'left',
+    lineBreak: false,
+  });
+  y += 22;
+
+  // Column geometry: S.NO | ITEM NAME | QUANTITY | UNIT
+  const snoW = 46;
+  const itemW = 320;
+  const qtyW = 110;
+  const unitW = 110;
+  const colWidths = [snoW, itemW, qtyW, unitW];
+  const colXs = [];
+  {
+    let cx = MARGIN;
+    colWidths.forEach((w) => {
+      colXs.push(expFinite(cx, MARGIN));
+      cx += expFinite(w, 0);
+    });
+  }
+
+  const cell = (colIndex, cyRaw, hRaw, bg, text, opts = {}) => {
+    const cx = colXs[colIndex];
+    const cw = expFinite(colWidths[colIndex], 0);
+    const cy = expFinite(cyRaw, -1);
+    const ch = expFinite(hRaw, 0);
+    if (!(cx >= 0) || !(cy >= 0) || !(cw > 0) || !(ch > 0)) return;
+    doc.rect(cx, cy, cw, ch).fillAndStroke(bg, RMK_TABLE_BORDER);
+    const msg = fitExpenseText(doc, text ?? '', Math.max(10, cw - 8), opts.size || 8.5, opts.bold);
+    doc.font(msg.fontName)
+      .fontSize(msg.size)
+      .fillColor(opts.color || '#1e293b')
+      .text(msg.text, cx + 4, cy + Math.max(0, (ch - msg.size) / 2) + 0.5, {
+        width: Math.max(1, cw - 8),
+        align: opts.align || 'left',
+        lineBreak: false,
+      });
+  };
+
+  const HEADER_H = 22;
+  const drawHeaderRow = () => {
+    const labels = ['S.NO', 'ITEM NAME', 'QUANTITY', 'UNIT'];
+    labels.forEach((label, i) => {
+      cell(i, y, HEADER_H, RMK_DARK, label, {
+        bold: true,
+        color: '#ffffff',
+        size: 8,
+        align: i === 0 ? 'center' : i === 2 ? 'right' : 'left',
+      });
+    });
+    y += HEADER_H;
+  };
+
+  const ensureSpace = (h) => {
+    if (expFinite(y, 0) + h > PAGE_H - MARGIN) {
+      doc.addPage();
+      y = MARGIN + 4;
+      drawHeaderRow();
+    }
+  };
+
+  drawHeaderRow();
+
+  if (!entries.length) {
+    ensureSpace(16);
+    const spanW = colWidths.reduce((s, w) => s + expFinite(w, 0), 0);
+    if (spanW > 0) {
+      doc.rect(MARGIN, y, spanW, 16).fillAndStroke('#ffffff', RMK_TABLE_BORDER);
+      doc.font('Helvetica').fontSize(9).fillColor('#64748b')
+        .text('No items in this order.', MARGIN + 6, y + 4, { width: spanW - 12, lineBreak: false });
+    }
+    y += 16;
+  }
+
+  entries.forEach((entry) => {
+    ensureSpace(15);
+    const bg = entry.serial % 2 === 0 ? '#ffffff' : '#f8fafc';
+    cell(0, y, 15, bg, String(entry.serial), { align: 'center' });
+    cell(1, y, 15, bg, entry.itemName, { align: 'left' });
+    cell(2, y, 15, bg, entry.quantity > 0 ? formatOrderNumber(entry.quantity) : '', { align: 'right' });
+    cell(3, y, 15, bg, entry.unit || '-', { align: 'center' });
+    y += 15;
+  });
+
+  doc.fillColor('#000000');
+  return await docToBuffer(doc);
+}
+
 async function generateOrderSheetPDF(reportData = {}, info = {}) {
   const data = reportData && typeof reportData === 'object' ? reportData : {};
   const sheet =
@@ -2615,6 +2742,7 @@ async function generateOrderSheetPDF(reportData = {}, info = {}) {
     .map((c) => ({ key: String(c.key), label: String(c.label) }));
   const cols = columns.length ? columns : columnsForListType(listType);
   const showUnit = typeof info.showUnit === 'boolean' ? info.showUnit : listType === 'purchase';
+  const showTotals = listType !== 'purchase';
   const title = info.title || (listType === 'soap' ? 'SOAP LIST' : 'PURCHASE ORDER LIST');
 
   const entries = entriesRaw.map((raw) => {
@@ -2669,15 +2797,15 @@ async function generateOrderSheetPDF(reportData = {}, info = {}) {
   }
   y += 6;
 
-  // Column geometry, finite-guarded: S.NO | ITEMS | UNIT? | institutions | ROW TOTAL
+  // Column geometry, finite-guarded: S.NO | ITEMS | UNIT? | institutions | ROW TOTAL?
   const snoW = 36;
   const unitW = showUnit ? 52 : 0;
-  const totalW = 68;
+  const totalW = showTotals ? 68 : 0;
   let instW = (usableW - snoW - unitW - totalW - 220) / Math.max(1, cols.length);
   if (!(instW > 0) || !Number.isFinite(instW)) instW = 52;
   instW = Math.max(30, Math.min(64, instW));
   const itemsW = usableW - snoW - unitW - totalW - instW * cols.length;
-  const colWidths = [snoW, itemsW, ...(showUnit ? [unitW] : []), ...cols.map(() => instW), totalW];
+  const colWidths = [snoW, itemsW, ...(showUnit ? [unitW] : []), ...cols.map(() => instW), ...(showTotals ? [totalW] : [])];
   const colXs = [];
   {
     let cx = MARGIN;
@@ -2707,7 +2835,7 @@ async function generateOrderSheetPDF(reportData = {}, info = {}) {
 
   const HEADER_H = 22;
   const drawHeaderRow = () => {
-    const labels = ['S.NO', 'ITEMS', ...(showUnit ? ['UNIT'] : []), ...cols.map((c) => c.label), 'ROW TOTAL'];
+    const labels = ['S.NO', 'ITEMS', ...(showUnit ? ['UNIT'] : []), ...cols.map((c) => c.label), ...(showTotals ? ['ROW TOTAL'] : [])];
     labels.forEach((label, i) => {
       cell(i, y, HEADER_H, RMK_DARK, label, {
         bold: true,
@@ -2769,42 +2897,47 @@ async function generateOrderSheetPDF(reportData = {}, info = {}) {
       const q = expNum(entry.quantities[col.key]);
       cell(ci++, y, 15, bg, q > 0 ? formatOrderNumber(q) : '', { align: 'right' });
     });
-    cell(ci++, y, 15, bg, formatOrderNumber(entry.rowTotal), { align: 'right', bold: true });
+    if (showTotals) {
+      cell(ci++, y, 15, bg, formatOrderNumber(entry.rowTotal), { align: 'right', bold: true });
+    }
     y += 15;
   });
 
-  // Totals row: label spans S.NO..UNIT, then column totals + grand total.
-  ensureSpace(18);
-  y += 2;
-  const labelSpanCount = 2 + (showUnit ? 1 : 0);
-  const labelSpanW = colWidths.slice(0, labelSpanCount).reduce((s, w) => s + expFinite(w, 0), 0);
-  if (labelSpanW > 0 && expFinite(y, -1) >= 0) {
-    doc.rect(MARGIN, y, labelSpanW, 18).fillAndStroke('#f1f5f9', RMK_TABLE_BORDER);
-    doc.font('Helvetica-Bold').fontSize(9).fillColor(RMK_DARK)
-      .text('TOTAL', MARGIN + 6, y + Math.max(0, (18 - 9) / 2) + 0.5, {
-        width: Math.max(1, labelSpanW - 12),
+  if (showTotals) {
+    // Totals row: label spans S.NO..UNIT, then column totals + grand total.
+    ensureSpace(18);
+    y += 2;
+    const labelSpanCount = 2 + (showUnit ? 1 : 0);
+    const labelSpanW = colWidths.slice(0, labelSpanCount).reduce((s, w) => s + expFinite(w, 0), 0);
+    if (labelSpanW > 0 && expFinite(y, -1) >= 0) {
+      doc.rect(MARGIN, y, labelSpanW, 18).fillAndStroke('#f1f5f9', RMK_TABLE_BORDER);
+      doc.font('Helvetica-Bold').fontSize(9).fillColor(RMK_DARK)
+        .text('TOTAL', MARGIN + 6, y + Math.max(0, (18 - 9) / 2) + 0.5, {
+          width: Math.max(1, labelSpanW - 12),
+          align: 'right',
+          lineBreak: false,
+        });
+    }
+    let ci = labelSpanCount;
+    columnTotals.forEach((total) => {
+      cell(ci++, y, 18, '#f1f5f9', formatOrderNumber(total), { align: 'right', bold: true, size: 9 });
+    });
+    cell(ci++, y, 18, '#e2e8f0', formatOrderNumber(grandTotal), { align: 'right', bold: true, size: 9.5 });
+    y += 18;
+
+    doc.font('Helvetica-Bold').fontSize(10).fillColor(RMK_DARK)
+      .text(`Grand Total: ${formatOrderNumber(grandTotal)}`, MARGIN, y + 10, {
+        width: usableW,
         align: 'right',
         lineBreak: false,
       });
   }
-  let ci = labelSpanCount;
-  columnTotals.forEach((total) => {
-    cell(ci++, y, 18, '#f1f5f9', formatOrderNumber(total), { align: 'right', bold: true, size: 9 });
-  });
-  cell(ci++, y, 18, '#e2e8f0', formatOrderNumber(grandTotal), { align: 'right', bold: true, size: 9.5 });
-  y += 18;
-
-  doc.font('Helvetica-Bold').fontSize(10).fillColor(RMK_DARK)
-    .text(`Grand Total: ${formatOrderNumber(grandTotal)}`, MARGIN, y + 10, {
-      width: usableW,
-      align: 'right',
-      lineBreak: false,
-    });
   doc.fillColor('#000000');
   return await docToBuffer(doc);
 }
 
 module.exports = {
+  generateOtherOrderPDF,
   generateOrderSheetPDF,
   generateAllExpensesPDF,
   generateWeeklyExpensePDF,

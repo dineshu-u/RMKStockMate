@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 
-const VALID_FORM_TYPES = ['purchase', 'dispatch', 'add_event'];
+const VALID_FORM_TYPES = ['purchase', 'dispatch', 'add_event', 'order_purchase', 'order_soap', 'order_other'];
 
 function isValidFormType(formType) {
   return VALID_FORM_TYPES.includes(formType) || /^edit_event_\d+$/.test(String(formType || ''));

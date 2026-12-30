@@ -12,7 +12,10 @@ const {
   parseQuantitiesJson,
 } = require('../utils/orderLists');
 const { sendEmail, generateReportFilename } = require('../utils/email');
-const { generateOrderSheetPDF } = require('../utils/pdfGenerators');
+const {
+  generateOrderSheetPDF,
+  generateOtherOrderPDF,
+} = require('../utils/pdfGenerators');
 
 const router = express.Router();
 
@@ -383,15 +386,201 @@ router.post('/catalog/:listType', async (req, res) => {
   }
 });
 
-// GET /order-lists/sheets/:listType — history, newest first.
+// GET /order-lists/sheets/:listType/aggregate?from=YYYY-MM-DD&to=YYYY-MM-DD
+// Sums all saved sheets in [from, to] per item (and unit for purchase), hiding zero-total rows.
+router.get('/sheets/:listType/aggregate', async (req, res) => {
+  const listType = requireListType(req, res);
+  if (!listType) return;
+  try {
+    await ensureOrderListsTables();
+    const fromParam = String(req.query?.from || '').trim().slice(0, 10);
+    const toParam = String(req.query?.to || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fromParam) || !/^\d{4}-\d{2}-\d{2}$/.test(toParam)) {
+      return res.status(400).json({ message: 'Valid from and to dates (YYYY-MM-DD) are required.' });
+    }
+    if (fromParam > toParam) {
+      return res.status(400).json({ message: 'From Date cannot be after To Date.' });
+    }
+    const [sheetRows] = await db.promise().query(
+      'SELECT COUNT(*) AS sheetCount FROM order_sheets WHERE list_type = ? AND order_date BETWEEN ? AND ?',
+      [listType, fromParam, toParam]
+    );
+    const sheetCount = Number(sheetRows[0]?.sheetCount || 0);
+    if (sheetCount === 0) {
+      return res.status(200).json({ listType, from: fromParam, to: toParam, sheetCount: 0, entries: [] });
+    }
+    const [rawEntries] = await db.promise().query(
+      `SELECT e.catalog_item_id, e.unit, e.quantities_json, e.row_total,
+              c.item_name, c.category, c.default_unit AS catalog_default_unit, c.sort_order
+       FROM order_sheet_entries e
+       INNER JOIN order_sheets s ON s.id = e.sheet_id
+       INNER JOIN order_catalog_items c ON c.id = e.catalog_item_id
+       WHERE s.list_type = ? AND s.order_date BETWEEN ? AND ?
+       ORDER BY c.sort_order ASC, c.id ASC`,
+      [listType, fromParam, toParam]
+    );
+    const cols = columnsForListType(listType);
+    const grouped = new Map();
+    rawEntries.forEach((row) => {
+      const unitVal = listType === 'purchase'
+        ? String(row.unit || row.catalog_default_unit || '').trim()
+        : '';
+      const groupKey = listType === 'purchase'
+        ? `${row.catalog_item_id}::${unitVal.toLowerCase()}`
+        : `${row.catalog_item_id}`;
+      if (!grouped.has(groupKey)) {
+        const initQty = {};
+        cols.forEach((c) => { initQty[c.key] = 0; });
+        grouped.set(groupKey, {
+          key: groupKey,
+          catalog_item_id: row.catalog_item_id,
+          item_name: row.item_name,
+          category: row.category || null,
+          unit: unitVal,
+          sort_order: Number(row.sort_order || 0),
+          quantities: initQty,
+          row_total: 0,
+        });
+      }
+      const acc = grouped.get(groupKey);
+      const qObj = parseQuantitiesJson(row.quantities_json);
+      cols.forEach((c) => {
+        const n = Number(qObj[c.key]);
+        if (Number.isFinite(n) && n > 0) {
+          acc.quantities[c.key] += n;
+        }
+      });
+    });
+    const entries = [];
+    grouped.forEach((acc) => {
+      let total = 0;
+      cols.forEach((c) => {
+        const v = Number(acc.quantities[c.key] || 0);
+        acc.quantities[c.key] = Number(v.toFixed(3));
+        total += acc.quantities[c.key];
+      });
+      acc.row_total = Number(total.toFixed(3));
+      if (acc.row_total > 0) {
+        entries.push(acc);
+      }
+    });
+    entries.sort((a, b) => a.sort_order - b.sort_order || a.catalog_item_id - b.catalog_item_id || String(a.unit).localeCompare(String(b.unit)));
+    return res.status(200).json({ listType, from: fromParam, to: toParam, sheetCount, entries });
+  } catch (err) {
+    console.error('Error aggregating order sheets:', err);
+    return res.status(500).json({ message: 'Failed to aggregate order sheets.' });
+  }
+});
+
+// POST /order-lists/aggregate/send-email — emails the summed date-range PDF.
+router.post('/aggregate/send-email', async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'Valid recipient email address is required.' });
+    }
+    const listType = parseOrderListType(req.body?.listType || req.body?.list_type) || 'purchase';
+    const fromDate = String(req.body?.from || '').trim().slice(0, 10);
+    const toDate = String(req.body?.to || '').trim().slice(0, 10);
+    const sheetCount = Number(req.body?.sheetCount || 0);
+    const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+    const label = listType === 'soap' ? 'Soap List Summary' : 'Purchase Order Summary';
+    const subject = String(req.body?.subject || `RMKStockMate - ${label} (${fromDate} to ${toDate})`).trim();
+    const message = String(req.body?.message || `Please find attached the ${label} for ${fromDate} to ${toDate} (${sheetCount} sheets combined).`).trim();
+
+    const pdfBuffer = await generateOrderSheetPDF(
+      {
+        sheet: {
+          list_type: listType,
+          order_date: `${fromDate} to ${toDate}`,
+          required_date: `Sheets Combined: ${sheetCount}`,
+          notes: '',
+        },
+        entries,
+      },
+      {
+        listType,
+        title: label.toUpperCase(),
+      }
+    );
+
+    const filename = `${label.replace(/\s+/g, '_')}_${fromDate}_to_${toDate}.pdf`;
+    await sendEmail({
+      to: email,
+      subject,
+      text: message,
+      attachments: [
+        {
+          filename,
+          content: pdfBuffer,
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+    return res.status(200).json({ message: `${label} sent successfully to ${email}.` });
+  } catch (err) {
+    console.error('Error sending aggregated order list email:', err);
+    return res.status(500).json({ message: err?.message || 'Failed to send aggregated order list email.' });
+  }
+});
+
+// GET /order-lists/sheets/:listType/by-date?date=YYYY-MM-DD — most recent sheet for that exact date.
+router.get('/sheets/:listType/by-date', async (req, res) => {
+  const listType = requireListType(req, res);
+  if (!listType) return;
+  try {
+    await ensureOrderListsTables();
+    const dateParam = String(req.query?.date || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      return res.status(400).json({ message: 'Valid date (YYYY-MM-DD) is required.' });
+    }
+    const [rows] = await db.promise().query(
+      'SELECT id FROM order_sheets WHERE list_type = ? AND order_date = ? ORDER BY updated_at DESC, id DESC LIMIT 1',
+      [listType, dateParam]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ message: `No saved sheet found for ${dateParam}.` });
+    }
+    const detail = await fetchSheetDetail(rows[0].id);
+    return res.status(200).json(detail);
+  } catch (err) {
+    console.error('Error fetching order sheet by date:', err);
+    return res.status(500).json({ message: 'Failed to fetch order sheet for date.' });
+  }
+});
+
+// GET /order-lists/sheets/:listType — history, newest first. Optional ?from=YYYY-MM-DD&to=YYYY-MM-DD.
 router.get('/sheets/:listType', async (req, res) => {
   const listType = requireListType(req, res);
   if (!listType) return;
   try {
     await ensureOrderListsTables();
+    const fromParam = String(req.query?.from || '').trim().slice(0, 10);
+    const toParam = String(req.query?.to || '').trim().slice(0, 10);
+    let whereSql = 'WHERE list_type = ?';
+    const params = [listType];
+    if (fromParam && toParam) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fromParam) || !/^\d{4}-\d{2}-\d{2}$/.test(toParam)) {
+        return res.status(400).json({ message: 'Valid from and to dates (YYYY-MM-DD) are required.' });
+      }
+      whereSql += ' AND order_date BETWEEN ? AND ?';
+      params.push(fromParam, toParam);
+    } else if (fromParam) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fromParam)) {
+        return res.status(400).json({ message: 'Valid from date (YYYY-MM-DD) is required.' });
+      }
+      whereSql += ' AND order_date >= ?';
+      params.push(fromParam);
+    } else if (toParam) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(toParam)) {
+        return res.status(400).json({ message: 'Valid to date (YYYY-MM-DD) is required.' });
+      }
+      whereSql += ' AND order_date <= ?';
+      params.push(toParam);
+    }
     const [rows] = await db.promise().query(
-      `${SHEET_SELECT} WHERE list_type = ? ORDER BY order_date DESC, id DESC`,
-      [listType]
+      `${SHEET_SELECT} ${whereSql} ORDER BY order_date DESC, id DESC`,
+      params
     );
     return res.status(200).json(
       rows.map((row) => ({
@@ -549,6 +738,69 @@ router.post('/sheets/:sheetId/send-email', async (req, res) => {
       return res.status(502).json({ message: 'Email delivery failed. Check SMTP configuration and try again.' });
     }
     return res.status(500).json({ message: 'Failed to send order list email.' });
+  }
+});
+
+// POST /order-lists/other/send-email — stateless "Other Orders" email.
+// Zero DB writes: builds a PDF directly from the payload and mails it.
+router.post('/other/send-email', async (req, res) => {
+  try {
+    const to = String(req.body?.recipientEmail ?? req.body?.to ?? req.body?.email ?? '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      return res.status(400).json({ message: 'Valid recipient email is required.' });
+    }
+    const orderDate = String(req.body?.order_date ?? req.body?.orderDate ?? '').trim();
+    if (!isValidOrderDateString(orderDate)) {
+      return res.status(400).json({ message: 'Valid order_date (YYYY-MM-DD) is required.' });
+    }
+    const requiredRaw = req.body?.required_date ?? req.body?.requiredDate;
+    const hasRequired = requiredRaw !== null && requiredRaw !== undefined && String(requiredRaw).trim() !== '';
+    if (hasRequired && !isValidOrderDateString(String(requiredRaw))) {
+      return res.status(400).json({ message: 'Valid required_date (YYYY-MM-DD) is required.' });
+    }
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (rawItems.length === 0) {
+      return res.status(400).json({ message: 'At least one item is required.' });
+    }
+    const items = [];
+    for (const raw of rawItems) {
+      const itemName = sanitizeOrderText(raw?.item_name ?? raw?.itemName ?? raw?.item, 200);
+      if (!itemName) return res.status(400).json({ message: 'Each item needs a non-empty item_name.' });
+      const quantity = Number(raw?.quantity ?? raw?.qty);
+      if (!Number.isFinite(quantity) || quantity < 0) {
+        return res.status(400).json({ message: `Invalid quantity for "${itemName}".` });
+      }
+      const unit = sanitizeOrderUnit(raw?.unit ?? raw?.units);
+      items.push({ item_name: itemName, quantity, unit });
+    }
+
+    const subject =
+      sanitizeOrderText(req.body?.subject, 200) ||
+      `RMKStockMate - Other Orders - ${orderDate}`.trim();
+    const text =
+      sanitizeOrderText(req.body?.message, 1000) ||
+      `Please find attached the Other Orders sheet for ${orderDate}.`;
+
+    const pdfBuffer = await generateOtherOrderPDF({
+      order_date: orderDate,
+      required_date: hasRequired ? requiredRaw : undefined,
+      items,
+    });
+    const filename = generateReportFilename('Other_Orders', orderDate || undefined);
+    await sendEmail({
+      to,
+      subject,
+      text,
+      attachments: [{ filename, content: pdfBuffer, contentType: 'application/pdf' }],
+    });
+    return res.status(200).json({ message: `Other Orders sheet sent successfully to ${to}`, filename });
+  } catch (err) {
+    console.error('Error sending Other Orders email:', err);
+    const smtpCodes = ['EAUTH', 'ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS', 'ECONNCLOSED'];
+    if (err && smtpCodes.includes(err.code)) {
+      return res.status(502).json({ message: 'Email delivery failed. Check SMTP configuration and try again.' });
+    }
+    return res.status(500).json({ message: 'Failed to send Other Orders email.' });
   }
 });
 

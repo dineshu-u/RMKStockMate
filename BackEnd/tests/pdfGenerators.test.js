@@ -10,6 +10,7 @@ const {
   generateAllExpensesPDF,
   generateWeeklyExpensePDF,
   generateOrderSheetPDF,
+  generateOtherOrderPDF,
 } = require('../utils/pdfGenerators');
 
 const period = (rmk, rmd, rmkcet, school, issued) => ({
@@ -224,6 +225,25 @@ test('generateOrderSheetPDF produces valid purchase PDFs and guards NaN/bad data
     })),
   });
   for (const buf of [purchase, soap, empty, nanOnly, many]) {
+    assert.ok(Buffer.isBuffer(buf) && buf.length > 500, `expected a real PDF, got ${buf && buf.length}`);
+    assert.equal(buf.slice(0, 5).toString('ascii'), '%PDF-');
+  }
+});
+
+test('generateOtherOrderPDF produces valid PDFs and guards NaN/bad data', async () => {
+  const normal = await generateOtherOrderPDF({
+    order_date: '2026-12-27',
+    required_date: '2027-01-02',
+    items: [
+      { item_name: 'TURMERIC POWDER', quantity: 50, unit: 'kg' },
+      { item_name: 'BROKEN ROW', quantity: NaN, unit: 'pcs' },
+      { item_name: 'TOOR DAL', quantity: Infinity, unit: undefined },
+      { item_name: 'MUSTARD', quantity: 0, unit: 'g' },
+    ],
+  });
+  const empty = await generateOtherOrderPDF({});
+  const noDate = await generateOtherOrderPDF({ items: [{ item_name: 'X', quantity: 5 }] });
+  for (const buf of [normal, empty, noDate]) {
     assert.ok(Buffer.isBuffer(buf) && buf.length > 500, `expected a real PDF, got ${buf && buf.length}`);
     assert.equal(buf.slice(0, 5).toString('ascii'), '%PDF-');
   }

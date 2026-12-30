@@ -62,12 +62,21 @@ const TAB_CONFIG = {
     filePrefix: 'Purchase_Order',
     columns: PURCHASE_COLUMNS,
     showUnit: true,
+    showTotals: false,
   },
   soap: {
     label: 'Soap List',
     filePrefix: 'Soap_List',
     columns: SOAP_COLUMNS,
     showUnit: false,
+    showTotals: true,
+  },
+  other: {
+    label: 'Other Orders',
+    filePrefix: 'Other_Orders',
+    columns: [],
+    showUnit: true,
+    showTotals: true,
   },
 };
 
@@ -85,6 +94,27 @@ const blankTabState = () => ({
   // catalog_item_id -> { unit?: msg, [columnKey]: msg } (submit validation)
   rowErrors: {},
 });
+
+// Stateless "Other Orders" tab state: zero DB writes, zero catalog.
+// rows: [{ item_name, quantity, unit }]
+const blankOtherState = () => ({
+  orderDate: dayjs(),
+  requiredDate: null,
+  rows: [{ item_name: '', quantity: '', unit: '' }],
+  dateError: false,
+  requiredDateError: false,
+  rowErrors: {},
+});
+
+// Numeric-only quantity input: strips anything that isn't a digit or a
+// single decimal point as the user types. No spinner arrows, no arrow
+// key stepping, no mouse-wheel stepping (guards applied on the input).
+function sanitizeOtherQuantity(value) {
+  const cleaned = String(value ?? '').replace(/[^0-9.]/g, '');
+  const parts = cleaned.split('.');
+  if (parts.length <= 1) return cleaned;
+  return `${parts[0]}.${parts.slice(1).join('')}`;
+}
 
 // Typing-only decimal sanitizer: digits and one decimal point survive,
 // everything else (letters, signs, extra dots) is stripped as typed.
@@ -275,6 +305,116 @@ const FIELD_ERROR_STYLE = {
   boxShadow: '0 0 0 1px #dc2626',
 };
 const ROW_ERROR_STYLE = { backgroundColor: '#fef2f2' };
+
+const RemoveBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  &:hover {
+    background: #fee2e2;
+  }
+`;
+
+// "Other Orders" top bar — single horizontal row with tight spacing
+const OtherRecords = styled.div`
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+`;
+
+const OtherLeftControls = styled.div`
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+
+  .other-date-wrap {
+    width: 190px;
+  }
+
+  .MuiStack-root {
+    padding-top: 0 !important;
+    overflow: visible;
+  }
+
+  .MuiTextField-root {
+    width: 190px;
+  }
+
+  .MuiInputBase-root {
+    height: 40px;
+    font-size: 14px;
+    background: #ffffff;
+  }
+`;
+
+const OtherRightActions = styled.div`
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
+
+  @media (max-width: 768px) {
+    margin-left: 0;
+  }
+`;
+
+const OtherInputNumber = styled.input`
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background-color: #ffffff;
+  width: 190px;
+  font-size: 14px;
+  box-sizing: border-box;
+  &:focus {
+    outline: 2px solid #164863;
+    outline-offset: 0;
+  }
+
+  @media (max-width: 768px) {
+    width: 100%;
+    max-width: 100%;
+    font-size: 16px;
+  }
+`;
+
+const OtherAddButton = styled.button`
+  height: 40px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 6px;
+  background-color: #0f4c6c;
+  color: #ffffff;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  &:hover {
+    background-color: #0a3750;
+  }
+  @media (max-width: 768px) {
+    width: 100%;
+    min-height: 44px;
+  }
+`;
 
 const SearchWrapper = styled.div`
   position: relative;
@@ -540,6 +680,158 @@ const EmailSendModalButton = styled.button`
   }
 `;
 
+// Fetch Date-Range Modal (Monthly Ledger Report style, z-index 1100 < AppDatePicker 10000)
+const FetchModalOverlay = styled.div`
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1100;
+  padding: 16px;
+  box-sizing: border-box;
+`;
+
+const FetchModalCard = styled.div`
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 22px 24px;
+  width: min(460px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.18);
+`;
+
+const FetchModalHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  h3 {
+    margin: 0;
+    color: #0f4c6c;
+    font-size: 1.15rem;
+    font-weight: 700;
+  }
+  button {
+    border: none;
+    background: transparent;
+    color: #64748b;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 6px;
+    &:hover {
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+  }
+`;
+
+const FetchPresetRow = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+`;
+
+const FetchPresetBtn = styled.button`
+  padding: 9px 12px;
+  border-radius: 6px;
+  border: 1px solid #0f4c6c;
+  background: #e0f2fe;
+  color: #0f4c6c;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+  &:hover {
+    background: #bae6fd;
+  }
+`;
+
+const FetchDateRow = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 16px;
+  .MuiStack-root {
+    padding-top: 0 !important;
+    overflow: visible;
+  }
+  .MuiTextField-root {
+    width: 100%;
+  }
+`;
+
+const FetchSubmitBtn = styled.button`
+  width: 100%;
+  padding: 11px 16px;
+  border: none;
+  border-radius: 6px;
+  background: #0f4c6c;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+  &:hover:not(:disabled) {
+    background: #0a3750;
+  }
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+`;
+
+const FetchResultList = styled.div`
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+`;
+
+const FetchResultRow = styled.button`
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  &:hover {
+    border-color: #0f4c6c;
+    background: #e0f2fe;
+  }
+  .meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .date {
+    font-weight: 700;
+    color: #0f4c6c;
+    font-size: 14px;
+  }
+  .sub {
+    font-size: 12px;
+    color: #475569;
+  }
+  .badge {
+    font-size: 12px;
+    font-weight: 700;
+    color: #0f4c6c;
+    white-space: nowrap;
+  }
+`;
+
 const PrintPreviewRoot = styled.div`
   font-family: Arial, sans-serif;
   color: #1e293b;
@@ -589,6 +881,7 @@ const OrderTableRow = React.memo(function OrderTableRow({
   entry,
   columns,
   showUnit,
+  showTotals = true,
   units,
   rowTotal,
   rowError,
@@ -759,14 +1052,37 @@ const OrderTableRow = React.memo(function OrderTableRow({
           </td>
         );
       })}
-      <td className="num-cell total-cell">{fmtNum(rowTotal)}</td>
+      {showTotals && <td className="num-cell total-cell">{fmtNum(rowTotal)}</td>}
     </tr>
   );
 });
 
 function OrderLists() {
   const [activeTab, setActiveTab] = useState('purchase');
-  const [tabsState, setTabsState] = useState({ purchase: blankTabState(), soap: blankTabState() });
+  const [fetchModalOpen, setFetchModalOpen] = useState(false);
+  const [fetchFromDate, setFetchFromDate] = useState(() => dayjs().startOf('month'));
+  const [fetchToDate, setFetchToDate] = useState(() => dayjs().endOf('month'));
+  const [fetchResults, setFetchResults] = useState(null);
+  const [fetchLoading, setFetchLoading] = useState(false);
+  const [fetchError, setFetchError] = useState('');
+  const [aggregateReport, setAggregateReport] = useState(null);
+  const [isAggregateEmail, setIsAggregateEmail] = useState(false);
+  const aggregatePreviewRef = useRef(null);
+  const handleAggregatePrint = useReactToPrint({
+    content: () => aggregatePreviewRef.current,
+    documentTitle: aggregateReport
+      ? `${aggregateReport.listType === 'soap' ? 'Soap_List' : 'Purchase_Order'}_Summary_${aggregateReport.from}_to_${aggregateReport.to}`
+      : 'Order_Summary',
+    pageStyle: '@page { size: landscape; margin: 10mm; }',
+    onPrintError: (location, error) => {
+      console.warn('[orderLists] Aggregated report browser print failed.', location, error);
+    },
+  });
+  const [tabsState, setTabsState] = useState({
+    purchase: blankTabState(),
+    soap: blankTabState(),
+    other: blankOtherState(),
+  });
   const [units, setUnits] = useState([]);
   const [catalogs, setCatalogs] = useState({ purchase: [], soap: [] });
   const [histories, setHistories] = useState({ purchase: [], soap: [] });
@@ -780,13 +1096,144 @@ function OrderLists() {
   // key last known to be stored server-side.
   const hydratedRef = useRef(false);
   const mountedRef = useRef(true);
-  const activeSheetIdsRef = useRef({ purchase: null, soap: null });
-  const dirtyTabsRef = useRef({ purchase: false, soap: false });
-  const saveTimersRef = useRef({ purchase: null, soap: null });
-  const savePromiseRef = useRef({ purchase: null, soap: null });
-  const lastSavedKeyRef = useRef({ purchase: null, soap: null });
+  const activeSheetIdsRef = useRef({ purchase: null, soap: null, other: null });
+  const dirtyTabsRef = useRef({ purchase: false, soap: false, other: false });
+  const saveTimersRef = useRef({ purchase: null, soap: null, other: null });
+  const savePromiseRef = useRef({ purchase: null, soap: null, other: null });
+  const lastSavedKeyRef = useRef({ purchase: null, soap: null, other: null });
   const latestTabsStateRef = useRef(tabsState);
   const catalogsRef = useRef(catalogs);
+
+  // Per-user form_drafts silent auto-save & restore (order_purchase / order_soap / order_other).
+  const draftsHydratedRef = useRef(false);
+  const draftTimersRef = useRef({ purchase: null, soap: null, other: null });
+  const draftDirtyRef = useRef({ purchase: false, soap: false, other: false });
+  const lastDraftJsonRef = useRef({ purchase: null, soap: null, other: null });
+
+  const serializeDraftTab = (tab, state) => {
+    if (!state) return null;
+    if (tab === 'other') {
+      return {
+        orderDate: formatPickerDate(state.orderDate),
+        rows: Array.isArray(state.rows) ? state.rows : [],
+      };
+    }
+    return {
+      orderDate: formatPickerDate(state.orderDate),
+      requiredDate: formatPickerDate(state.requiredDate),
+      notes: state.notes || '',
+      entries: state.entries || {},
+    };
+  };
+
+  const persistDraftNow = useCallback((tab, state, useKeepalive = false) => {
+    const payload = serializeDraftTab(tab, state);
+    if (!payload) return;
+    const json = JSON.stringify(payload);
+    if (lastDraftJsonRef.current[tab] === json) return;
+    lastDraftJsonRef.current[tab] = json;
+    draftDirtyRef.current[tab] = false;
+    const url = `${API_BASE_URL}/drafts/order_${tab}`;
+    if (useKeepalive && typeof fetch === 'function') {
+      const token = localStorage.getItem('token');
+      fetch(url, {
+        method: 'PUT',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ payload }),
+      }).catch((err) => {
+        console.warn(`[orderLists] Draft keepalive save failed for order_${tab}:`, err);
+      });
+      return;
+    }
+    axios.put(url, { payload }).catch((err) => {
+      console.warn(`[orderLists] Draft save failed for order_${tab}:`, err?.response?.data || err);
+    });
+  }, []);
+
+  // Hydrate saved drafts for purchase & soap on mount before enabling auto-save.
+  useEffect(() => {
+    let cancelled = false;
+    const tabs = ['purchase', 'soap'];
+    Promise.all(
+      tabs.map((tab) =>
+        axios
+          .get(`${API_BASE_URL}/drafts/order_${tab}`)
+          .then((res) => ({ tab, data: res.data }))
+          .catch((err) => {
+            console.warn(`[orderLists] Draft load failed for order_${tab}:`, err?.response?.data || err);
+            return { tab, data: null };
+          })
+      )
+    ).then((results) => {
+      if (cancelled) return;
+      setTabsState((prev) => {
+        const next = { ...prev };
+        results.forEach(({ tab, data }) => {
+          if (!data?.exists || !data.payload) return;
+          const p = data.payload;
+          if (tab === 'other') {
+            next.other = {
+              ...prev.other,
+              orderDate: p.orderDate ? dayjs(p.orderDate) : prev.other.orderDate,
+              rows: Array.isArray(p.rows) ? p.rows : prev.other.rows,
+            };
+          } else {
+            next[tab] = {
+              ...prev[tab],
+              orderDate: p.orderDate ? dayjs(p.orderDate) : prev[tab].orderDate,
+              requiredDate: p.requiredDate ? dayjs(p.requiredDate) : null,
+              notes: typeof p.notes === 'string' ? p.notes : '',
+              entries: p.entries && typeof p.entries === 'object' ? p.entries : {},
+            };
+          }
+          lastDraftJsonRef.current[tab] = JSON.stringify(serializeDraftTab(tab, next[tab]));
+        });
+        return next;
+      });
+      draftsHydratedRef.current = true;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Debounced auto-save to form_drafts whenever tabsState changes after hydration.
+  useEffect(() => {
+    latestTabsStateRef.current = tabsState;
+    if (!draftsHydratedRef.current) return;
+    ['purchase', 'soap'].forEach((tab) => {
+      const payload = serializeDraftTab(tab, tabsState[tab]);
+      const json = JSON.stringify(payload);
+      if (json === lastDraftJsonRef.current[tab]) return;
+      draftDirtyRef.current[tab] = true;
+      if (draftTimersRef.current[tab]) {
+        clearTimeout(draftTimersRef.current[tab]);
+      }
+      draftTimersRef.current[tab] = setTimeout(() => {
+        draftTimersRef.current[tab] = null;
+        persistDraftNow(tab, latestTabsStateRef.current[tab], false);
+      }, 600);
+    });
+  }, [tabsState, persistDraftNow]);
+
+  // Flush any pending dirty draft immediately on unmount using keepalive fetch.
+  useEffect(() => {
+    return () => {
+      ['purchase', 'soap'].forEach((tab) => {
+        if (draftTimersRef.current[tab]) {
+          clearTimeout(draftTimersRef.current[tab]);
+          draftTimersRef.current[tab] = null;
+        }
+        if (draftDirtyRef.current[tab]) {
+          persistDraftNow(tab, latestTabsStateRef.current[tab], true);
+        }
+      });
+    };
+  }, [persistDraftNow]);
   latestTabsStateRef.current = tabsState;
   catalogsRef.current = catalogs;
   const activeTabRef = useRef(activeTab);
@@ -801,9 +1248,14 @@ function OrderLists() {
   const loadingSheetRef = useRef(false);
 
   const [printing, setPrinting] = useState(false);
+  const [printingOther, setPrintingOther] = useState(false);
   const [previewData, setPreviewData] = useState(null);
   const previewRef = useRef(null);
   const pendingPrintRef = useRef(false);
+  // "Other Orders": single Order Date (defaults to today) + row-count input.
+  const [otherDate, setOtherDate] = useState(dayjs());
+  const otherDateRef = useRef(null);
+  const numRecordsRef = useRef(null);
   // Only ONE row at a time mounts the UNIT Autocomplete (lazy-mount):
   // the display button is shown everywhere else (perf with 198 rows).
   const [activeUnitItemId, setActiveUnitItemId] = useState(null);
@@ -1434,6 +1886,172 @@ function OrderLists() {
     setActiveUnitItemId((prev) => (prev === itemId ? null : prev));
   }, []);
 
+  // ------------------------------------------------------------------
+  // "Other Orders" tab handlers (stateless: no catalog, no DB writes).
+  // ------------------------------------------------------------------
+
+  const handleOtherRowChange = useCallback((rowIndex, field, value) => {
+    updateTab('other', (prev) => {
+      const rows = prev.rows.map((r, i) => {
+        if (i !== rowIndex) return r;
+        const next = { ...r };
+        if (field === 'quantity') next.quantity = sanitizeOtherQuantity(value);
+        else next[field] = value;
+        return next;
+      });
+      // Clear field error on edit.
+      const nextRowErrors = { ...prev.rowErrors };
+      delete nextRowErrors[rowIndex];
+      return { ...prev, rows, rowErrors: nextRowErrors };
+    });
+  }, [updateTab]);
+
+  const handleOtherAddRow = useCallback(() => {
+    updateTab('other', (prev) => ({
+      ...prev,
+      rows: [...prev.rows, { item_name: '', quantity: '', unit: '' }],
+    }));
+  }, [updateTab]);
+
+  // Append N blank rows (default 1 if empty/non-numeric). Validates a
+  // positive integer; mirrors Purchase.jsx "No of rows to be added" + Add.
+  const handleOtherAddRows = useCallback(() => {
+    const raw = numRecordsRef.current?.value?.trim() || '';
+    const numberOfRows = raw === '' ? 1 : parseInt(raw, 10);
+    if (!Number.isInteger(numberOfRows) || numberOfRows <= 0) {
+      toast.error('Please enter a valid positive number of rows.');
+      return;
+    }
+    updateTab('other', (prev) => {
+      const newRows = Array.from({ length: numberOfRows }, () => ({
+        item_name: '',
+        quantity: '',
+        unit: '',
+      }));
+      return { ...prev, rows: [...prev.rows, ...newRows] };
+    });
+    numRecordsRef.current.value = '';
+  }, [updateTab]);
+
+  const handleOtherRemoveRow = useCallback((index) => {
+    updateTab('other', (prev) => ({
+      ...prev,
+      rows: prev.rows.filter((_r, i) => i !== index),
+    }));
+  }, [updateTab]);
+
+  // Row-level validation for "Other Orders". Ignores fully-blank rows;
+  // requires at least 1 valid row with non-empty item_name and numeric
+  // quantity >= 0. Highlights missing item_name / quantity per row.
+  const validateOtherSheet = () => {
+    const state = tabsState.other;
+    const headerErrors = [];
+    if (!isValidPickerDate(state.orderDate)) {
+      headerErrors.push(state.orderDate ? 'Order Date: Invalid Order Date' : 'Order Date: Missing Order Date');
+    }
+    if (state.requiredDate && !isValidPickerDate(state.requiredDate)) {
+      headerErrors.push('Required Date: Invalid Required Date');
+    }
+    const rowErrors = {};
+    const rowEntries = [];
+    let validRowCount = 0;
+    state.rows.forEach((row, idx) => {
+      const itemName = String(row.item_name || '').trim();
+      const qtyRaw = String(row.quantity || '').trim();
+      const qty = Number(qtyRaw);
+      const hasItem = itemName !== '';
+      const hasQty = qtyRaw !== '' && Number.isFinite(qty) && qty >= 0;
+      const byField = {};
+      if (!hasItem) byField.item_name = 'Item Name is required';
+      if (qtyRaw !== '' && !hasQty) byField.quantity = 'Invalid quantity';
+      if (hasItem && hasQty) validRowCount++;
+      if (Object.keys(byField).length) {
+        rowErrors[idx] = byField;
+        rowEntries.push({
+          serial: idx + 1,
+          itemName: itemName || '(blank)',
+          messages: Object.values(byField),
+        });
+      }
+    });
+    if (validRowCount === 0) {
+      headerErrors.push('Enter at least one item with a valid Item Name and Quantity.');
+    }
+    return {
+      headerErrors,
+      rowEntries,
+      rowErrors,
+      hasErrors: headerErrors.length > 0 || Object.keys(rowErrors).length > 0,
+    };
+  };
+
+  const focusOtherField = (rowIndex, field) => {
+    const rowEl = document.querySelector(`[data-other-row="${rowIndex}"]`);
+    if (rowEl) {
+      rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const input = rowEl.querySelector(`[name="other-${field}"]`);
+      if (input && typeof input.focus === 'function') {
+        try { input.focus({ preventScroll: true }); } catch { input.focus(); }
+      }
+    }
+  };
+
+  const showOtherValidationAlert = async (result, onClose) => {
+    const lines = [];
+    result.headerErrors.forEach((line) => lines.push(`<div>${escapeHtml(line)}</div>`));
+    result.rowEntries.slice(0, 5).forEach((entry) => {
+      lines.push(
+        `<div>Row ${entry.serial} (${escapeHtml(entry.itemName)}): ${entry.messages.map(escapeHtml).join(', ')}</div>`
+      );
+    });
+    if (result.rowEntries.length > 5) {
+      lines.push(`<div>...and ${result.rowEntries.length - 5} more rows</div>`);
+    }
+    let closeHandled = false;
+    const handleClosed = () => {
+      if (closeHandled) return;
+      closeHandled = true;
+      if (typeof onClose === 'function') onClose();
+    };
+    document.activeElement?.blur();
+    try {
+      const validationResult = await Swal.fire({
+        icon: 'error',
+        title: 'Please fix the following errors',
+        html: `<div style="text-align:left">${lines.join('')}</div>`,
+        confirmButtonText: 'OK',
+        confirmButtonColor: '#dc2626',
+        didClose: handleClosed,
+      });
+      handleClosed();
+      return validationResult;
+    } catch (err) {
+      console.warn('[orderLists] Other Orders validation alert could not be displayed.', err);
+      handleClosed();
+      return undefined;
+    }
+  };
+
+  const runOtherValidation = () => {
+    const result = validateOtherSheet();
+    if (!result.hasErrors) {
+      updateTab('other', (prev) => ({ ...prev, dateError: false, requiredDateError: false, rowErrors: {} }));
+      return true;
+    }
+    updateTab('other', (prev) => ({
+      ...prev,
+      dateError: result.headerErrors.some((h) => h.startsWith('Order Date')),
+      requiredDateError: result.headerErrors.some((h) => h.startsWith('Required Date')),
+      rowErrors: result.rowErrors,
+    }));
+    void showOtherValidationAlert(result, () => {
+      const first = result.rowEntries[0];
+      if (!first) return;
+      focusOtherField(first.serial - 1, result.rowErrors[first.serial - 1]?.item_name ? 'item_name' : 'quantity');
+    });
+    return false;
+  };
+
   const setQtyInputRef = useCallback((el, itemId, columnKey) => {
     qtyInputRefs.current[`${itemId}-${columnKey}`] = el;
   }, []);
@@ -1523,7 +2141,7 @@ function OrderLists() {
       'ITEMS',
       ...(config.showUnit ? ['UNIT'] : []),
       ...columns.map((c) => c.label),
-      'ROW TOTAL',
+      ...(config.showTotals ? ['ROW TOTAL'] : []),
     ]);
     groupCatalog(catalog).forEach((section) => {
       if (section.category) {
@@ -1539,17 +2157,19 @@ function OrderLists() {
             const n = parseFloat(entry.quantities?.[col.key]);
             return Number.isFinite(n) && n > 0 ? n : '';
           }),
-          rowTotal(item),
+          ...(config.showTotals ? [rowTotal(item)] : []),
         ]);
       });
     });
-    rows.push([
-      '',
-      'TOTAL',
-      ...(config.showUnit ? [''] : []),
-      ...columns.map((col) => columnTotals[col.key] || 0),
-      grandTotal,
-    ]);
+    if (config.showTotals) {
+      rows.push([
+        '',
+        'TOTAL',
+        ...(config.showUnit ? [''] : []),
+        ...columns.map((col) => columnTotals[col.key] || 0),
+        grandTotal,
+      ]);
+    }
 
     const ws = XLSX.utils.aoa_to_sheet(rows);
     ws['!cols'] = [
@@ -1557,7 +2177,7 @@ function OrderLists() {
       { wch: 38 },
       ...(config.showUnit ? [{ wch: 10 }] : []),
       ...columns.map(() => ({ wch: 14 })),
-      { wch: 12 },
+      ...(config.showTotals ? [{ wch: 12 }] : []),
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, config.label.slice(0, 31));
@@ -1624,6 +2244,134 @@ function OrderLists() {
       });
     } catch (error) {
       console.error('Error sending order list email:', error);
+      toast.error(error.response?.data?.message || 'Sorry, the email could not be sent. Please check the email address and try again.');
+    } finally {
+      setIsSendingEmail(false);
+    }
+  };
+
+  // ------------------------------------------------------------------
+  // "Other Orders" actions: Print (direct browser print), Download Excel,
+  // Send Email (stateless POST to /order-lists/other/send-email — no DB).
+  // ------------------------------------------------------------------
+
+  // Separate react-to-print instance for the Other Orders printable area.
+  const triggerOtherBrowserPrint = useReactToPrint({
+    content: () => otherPreviewRef.current,
+    documentTitle: `Other_Orders_${formatPickerDate(tabsState.other.orderDate) || 'order'}`,
+    pageStyle: '@page { size: landscape; margin: 10mm; }',
+    onPrintError: (location, error) => {
+      console.warn('[orderLists] Other Orders browser print failed.', location, error);
+    },
+  });
+  const otherPreviewRef = useRef(null);
+  const pendingOtherPrintRef = useRef(false);
+
+  // After the Other Orders printable area renders, fire the pending print.
+  useEffect(() => {
+    if (!pendingOtherPrintRef.current) return undefined;
+    pendingOtherPrintRef.current = false;
+    const timer = setTimeout(() => {
+      try {
+        triggerOtherBrowserPrint();
+      } catch (err) {
+        console.warn('[orderLists] Other Orders browser print could not be opened.', err);
+      } finally {
+        setPrintingOther(false);
+      }
+    }, 30);
+    return () => clearTimeout(timer);
+  }, [triggerOtherBrowserPrint]);
+
+  const handlePrintOther = async () => {
+    if (!runOtherValidation()) return;
+    setPrintingOther(true);
+    pendingOtherPrintRef.current = true; // effect above prints once rendered
+  };
+
+  const handleDownloadExcelOther = () => {
+    if (!runOtherValidation()) return;
+    const state = tabsState.other;
+    const orderDateStr = formatPickerDate(otherDate) || 'order';
+    const rows = [
+      ['RMK GROUP OF INSTITUTIONS'],
+      ['OTHER ORDERS'],
+      ['Order Date', formatPickerDate(otherDate) || ''],
+      [],
+    ];
+    rows.push(['S.NO', 'ITEM NAME', 'QUANTITY', 'UNIT']);
+    state.rows.forEach((row, idx) => {
+      const qty = Number(row.quantity);
+      rows.push([
+        idx + 1,
+        row.item_name,
+        Number.isFinite(qty) && qty >= 0 ? qty : '',
+        row.unit || '',
+      ]);
+    });
+
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 8 },
+      { wch: 38 },
+      { wch: 12 },
+      { wch: 12 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Other Orders');
+    const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    saveAs(
+      new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      `Other_Orders_${orderDateStr}.xlsx`
+    );
+  };
+
+  const openEmailModalOther = async () => {
+    document.activeElement?.blur();
+    if (!runOtherValidation()) return;
+    const dateStr = formatPickerDate(otherDate) || '';
+    setEmailSubject(`RMKStockMate - Other Orders - ${dateStr}`.trim());
+    setEmailMessage(`Please find attached the Other Orders sheet for ${dateStr}.`);
+    setRecipientEmail('');
+    // Mark that the email is for the stateless Other Orders tab (no sheet id).
+    setEmailSheetId(null);
+    setEmailModalOpen(true);
+  };
+
+  const handleSendEmailOther = async () => {
+    document.activeElement?.blur();
+    const email = recipientEmail.trim();
+    if (!EMAIL_RE.test(email)) {
+      toast.error('Please enter a valid email address, like name@example.com.');
+      return;
+    }
+    const state = tabsState.other;
+    const items = state.rows.map((row) => ({
+      item_name: row.item_name,
+      quantity: Number(row.quantity),
+      unit: row.unit || null,
+    }));
+    setIsSendingEmail(true);
+    try {
+      await axios.post(`${API_BASE_URL}/order-lists/other/send-email`, {
+        recipientEmail: email,
+        order_date: formatPickerDate(otherDate),
+        subject: emailSubject.trim(),
+        message: emailMessage.trim(),
+        items,
+      });
+      setEmailModalOpen(false);
+      setRecipientEmail('');
+      document.activeElement?.blur();
+      await Swal.fire({
+        icon: 'success',
+        title: 'Email Sent!',
+        text: `Other Orders sent successfully to ${email}.`,
+        confirmButtonText: 'OK',
+        confirmButtonColor: '#15803d',
+      });
+    } catch (error) {
+      console.error('Error sending Other Orders email:', error);
       toast.error(error.response?.data?.message || 'Sorry, the email could not be sent. Please check the email address and try again.');
     } finally {
       setIsSendingEmail(false);
@@ -1806,6 +2554,245 @@ function OrderLists() {
     }
   };
 
+  const openFetchModal = () => {
+    document.activeElement?.blur();
+    setFetchError('');
+    setFetchResults(null);
+    setFetchModalOpen(true);
+  };
+
+  const closeFetchModal = () => {
+    setFetchModalOpen(false);
+    setFetchError('');
+  };
+
+  useEffect(() => {
+    if (!fetchModalOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') closeFetchModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fetchModalOpen]);
+
+  const handleFetchRange = async () => {
+    const fromStr = formatPickerDate(fetchFromDate);
+    const toStr = formatPickerDate(fetchToDate);
+    if (!fromStr || !toStr) {
+      setFetchError('Please select both From Date and To Date.');
+      return;
+    }
+    if (fromStr > toStr) {
+      setFetchError('From Date cannot be after To Date.');
+      return;
+    }
+    setFetchError('');
+    setFetchLoading(true);
+    try {
+      const res = await axios.get(`${API_BASE_URL}/order-lists/sheets/${activeTab}/aggregate`, {
+        params: { from: fromStr, to: toStr },
+      });
+      const data = res.data || {};
+      const entries = Array.isArray(data.entries) ? data.entries : [];
+      const sheetCount = Number(data.sheetCount || 0);
+      if (sheetCount === 0 || entries.length === 0) {
+        setFetchResults([]);
+        setFetchError(`No non-zero entries found between ${fromStr} and ${toStr}.`);
+        return;
+      }
+      closeFetchModal();
+      setAggregateReport({
+        listType: data.listType || activeTab,
+        from: data.from || fromStr,
+        to: data.to || toStr,
+        sheetCount,
+        entries,
+      });
+    } catch (error) {
+      console.error('Error aggregating order sheets:', error);
+      setFetchError(error.response?.data?.message || 'Could not fetch aggregated report.');
+    } finally {
+      setFetchLoading(false);
+    }
+  };
+
+  const handleDownloadAggregateExcel = () => {
+    if (!aggregateReport) return;
+    const isSoap = aggregateReport.listType === 'soap';
+    const aggCols = isSoap ? SOAP_COLUMNS : PURCHASE_COLUMNS;
+    const showUnit = !isSoap;
+    const showTotals = isSoap;
+    const label = isSoap ? 'Soap List Summary' : 'Purchase Order Summary';
+    const rows = [
+      ['RMK GROUP OF INSTITUTIONS'],
+      [label],
+      [`From: ${aggregateReport.from} to ${aggregateReport.to}`, `Sheets Combined: ${aggregateReport.sheetCount}`],
+      [],
+      ['S.NO', 'ITEMS', ...(showUnit ? ['UNIT'] : []), ...aggCols.map((c) => c.label), ...(showTotals ? ['ROW TOTAL'] : [])],
+    ];
+    let lastCat = undefined;
+    aggregateReport.entries.forEach((entry, idx) => {
+      if (entry.category && entry.category !== lastCat) {
+        rows.push(['', entry.category]);
+      }
+      lastCat = entry.category || lastCat;
+      rows.push([
+        idx + 1,
+        entry.item_name,
+        ...(showUnit ? [entry.unit || ''] : []),
+        ...aggCols.map((col) => {
+          const n = Number(entry.quantities?.[col.key]);
+          return Number.isFinite(n) && n > 0 ? n : '';
+        }),
+        ...(showTotals ? [Number(entry.row_total || 0)] : []),
+      ]);
+    });
+    if (showTotals) {
+      const colTotals = aggCols.map((col) =>
+        aggregateReport.entries.reduce((sum, e) => sum + (Number(e.quantities?.[col.key]) || 0), 0)
+      );
+      const grand = colTotals.reduce((s, v) => s + v, 0);
+      rows.push(['', 'TOTAL', ...(showUnit ? [''] : []), ...colTotals, grand]);
+    }
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [{ wch: 8 }, { wch: 38 }, ...(showUnit ? [{ wch: 10 }] : []), ...aggCols.map(() => ({ wch: 14 })), ...(showTotals ? [{ wch: 12 }] : [])];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, label.slice(0, 31));
+    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    saveAs(new Blob([wbout], { type: 'application/octet-stream' }), `${label.replace(/\s+/g, '_')}_${aggregateReport.from}_to_${aggregateReport.to}.xlsx`);
+  };
+
+  const openEmailModalAggregate = () => {
+    if (!aggregateReport) return;
+    document.activeElement?.blur();
+    const label = aggregateReport.listType === 'soap' ? 'Soap List Summary' : 'Purchase Order Summary';
+    setIsAggregateEmail(true);
+    setEmailSubject(`RMKStockMate - ${label} (${aggregateReport.from} to ${aggregateReport.to})`);
+    setEmailMessage(`Please find attached the ${label} for ${aggregateReport.from} to ${aggregateReport.to} (${aggregateReport.sheetCount} sheets combined).`);
+    setEmailModalOpen(true);
+  };
+
+  const handleSendAggregateEmail = async () => {
+    if (!aggregateReport) return;
+    const email = String(recipientEmail || '').trim();
+    if (!EMAIL_RE.test(email)) {
+      toast.error('Please enter a valid recipient email address.');
+      return;
+    }
+    setIsSendingEmail(true);
+    try {
+      await axios.post(`${API_BASE_URL}/order-lists/aggregate/send-email`, {
+        email,
+        listType: aggregateReport.listType,
+        from: aggregateReport.from,
+        to: aggregateReport.to,
+        sheetCount: aggregateReport.sheetCount,
+        entries: aggregateReport.entries,
+        subject: emailSubject,
+        message: emailMessage,
+      });
+      toast.success(`Summary sent successfully to ${email}.`);
+      setEmailModalOpen(false);
+      setIsAggregateEmail(false);
+    } catch (error) {
+      console.error('Error sending aggregated email:', error);
+      toast.error(error.response?.data?.message || 'Failed to send summary email.');
+    } finally {
+      setIsSendingEmail(false);
+    }
+  };
+
+  const handleFetchByDate = async () => {
+    const dateStr = formatPickerDate(tabState.orderDate);
+    if (!dateStr) {
+      updateTab(activeTab, (prev) => ({ ...prev, dateError: true }));
+      toast.error('Please select an Order Date first.');
+      return;
+    }
+    if (loadingSheetRef.current) return;
+    loadingSheetRef.current = true;
+    try {
+      const res = await axios.get(`${API_BASE_URL}/order-lists/sheets/${activeTab}/by-date`, {
+        params: { date: dateStr },
+      });
+      const detail = res.data;
+      const entries = {};
+      (detail.entries || []).forEach((entry) => {
+        const quantities = {};
+        Object.entries(entry.quantities || {}).forEach(([key, value]) => {
+          const n = Number(value);
+          if (Number.isFinite(n) && n > 0) quantities[key] = String(n);
+        });
+        entries[entry.catalog_item_id] = { unit: entry.unit || '', quantities };
+      });
+      const loadedState = {
+        sheetId: detail.sheet.id,
+        orderDate: detail.sheet.order_date ? dayjs(detail.sheet.order_date) : null,
+        requiredDate: detail.sheet.required_date ? dayjs(detail.sheet.required_date) : null,
+        notes: detail.sheet.notes || '',
+        entries,
+        dateError: false,
+        requiredDateError: false,
+        rowErrors: {},
+      };
+      if (saveTimersRef.current[activeTab]) {
+        clearTimeout(saveTimersRef.current[activeTab]);
+        saveTimersRef.current[activeTab] = null;
+      }
+      updateTab(activeTab, () => loadedState);
+      activeSheetIdsRef.current[activeTab] = detail.sheet.id;
+      const built = buildSheetPayload(activeTab, loadedState);
+      lastSavedKeyRef.current[activeTab] = built.payload ? JSON.stringify(built.payload) : null;
+      dirtyTabsRef.current[activeTab] = false;
+      toast.success(`${config.label} loaded (${dateStr}).`);
+    } catch (error) {
+      if (error.response?.status === 404) {
+        toast.info(`No saved sheet found for ${dateStr}.`);
+      } else {
+        console.error('Error fetching order sheet by date:', error);
+        toast.error(error.response?.data?.message || 'Could not fetch sheet for selected date.');
+      }
+    } finally {
+      loadingSheetRef.current = false;
+    }
+  };
+
+  const handleSubmitSheet = async () => {
+    if (!runValidation()) return;
+    if (saveTimersRef.current[activeTab]) {
+      clearTimeout(saveTimersRef.current[activeTab]);
+      saveTimersRef.current[activeTab] = null;
+    }
+    const built = buildSheetPayload(activeTab, tabState);
+    if (built.error) return;
+    const sheetId = activeSheetIdsRef.current[activeTab] || tabState.sheetId;
+    try {
+      if (sheetId) {
+        await axios.put(`${API_BASE_URL}/order-lists/sheets/${sheetId}`, built.payload);
+      } else {
+        await axios.post(`${API_BASE_URL}/order-lists/sheets`, built.payload);
+      }
+      toast.success('Order sheet saved');
+      if (draftTimersRef.current[activeTab]) {
+        clearTimeout(draftTimersRef.current[activeTab]);
+        draftTimersRef.current[activeTab] = null;
+      }
+      draftDirtyRef.current[activeTab] = false;
+      lastDraftJsonRef.current[activeTab] = null;
+      axios.delete(`${API_BASE_URL}/drafts/order_${activeTab}`).catch((err) => {
+        console.warn(`[orderLists] Draft delete failed for order_${activeTab}:`, err?.response?.data || err);
+      });
+      activeSheetIdsRef.current[activeTab] = null;
+      lastSavedKeyRef.current[activeTab] = null;
+      dirtyTabsRef.current[activeTab] = false;
+      updateTab(activeTab, () => blankTabState());
+      fetchHistory(activeTab);
+    } catch (error) {
+      console.error('Error submitting order sheet:', error);
+      toast.error(error.response?.data?.message || 'Failed to save order sheet.');
+    }
+  };
+
   const handleNewSheet = async () => {
     const hasData =
       tabState.sheetId !== null ||
@@ -1880,137 +2867,464 @@ function OrderLists() {
         <TabButton type="button" $active={activeTab === 'soap'} onClick={() => void switchTab('soap')}>
           Soap List
         </TabButton>
+        <TabButton type="button" $active={activeTab === 'other'} onClick={() => void switchTab('other')}>
+          Other Orders
+        </TabButton>
       </TabsBar>
 
-      <Toolbar>
-        <DateField>
-          <label>Order Date *</label>
-          <DatePickerFrame ref={orderDateRef} $error={tabState.dateError}>
-            <LocalizationProvider dateAdapter={AdapterDayjs}>
-              <DemoContainer components={['DatePicker']}>
-                <AppDatePicker
-                  label="Order Date"
-                  value={tabState.orderDate && dayjs.isDayjs(tabState.orderDate) ? tabState.orderDate : null}
-                  onChange={(newValue) => {
-                    updateTab(activeTab, (prev) => ({
-                      ...prev,
-                      orderDate: newValue && dayjs.isDayjs(newValue) ? newValue : null,
-                      dateError: false,
-                    }));
-                    scheduleAutoSave(activeTab);
-                  }}
-                  format="YYYY-MM-DD"
-                />
-              </DemoContainer>
-            </LocalizationProvider>
-          </DatePickerFrame>
-        </DateField>
+      {aggregateReport && aggregateReport.listType === activeTab ? (
+        (() => {
+          const isSoap = aggregateReport.listType === 'soap';
+          const aggCols = isSoap ? SOAP_COLUMNS : PURCHASE_COLUMNS;
+          const showUnit = !isSoap;
+          const showTotals = isSoap;
+          const summaryTitle = isSoap ? 'Soap List Summary' : 'Purchase Order Summary';
+          const colTotals = aggCols.map((col) =>
+            aggregateReport.entries.reduce((sum, e) => sum + (Number(e.quantities?.[col.key]) || 0), 0)
+          );
+          const grand = colTotals.reduce((s, v) => s + v, 0);
+          let lastCat = undefined;
+          return (
+            <>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                  padding: '12px 16px',
+                  marginBottom: 12,
+                  background: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <ToolbarButton
+                    type="button"
+                    $bg="#64748b"
+                    onClick={() => setAggregateReport(null)}
+                  >
+                    ← Back to Entry
+                  </ToolbarButton>
+                  <div>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: '#0f4c6c' }}>{summaryTitle}</div>
+                    <div style={{ fontSize: 13, color: '#475569' }}>
+                      {`From ${formatDMY(aggregateReport.from)} to ${formatDMY(aggregateReport.to)}`}
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      background: '#e0f2fe',
+                      color: '#0f4c6c',
+                      fontSize: 12,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {`Sheets Combined: ${aggregateReport.sheetCount}`}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <ToolbarButton type="button" $bg="#0f4c6c" onClick={handleAggregatePrint}>
+                    <FaPrint /> Print
+                  </ToolbarButton>
+                  <ToolbarButton type="button" $bg="#0369a1" onClick={handleDownloadAggregateExcel}>
+                    <FaFileExcel /> Download Excel
+                  </ToolbarButton>
+                  <ToolbarButton type="button" $bg="#ea580c" onClick={openEmailModalAggregate}>
+                    <FaEnvelope /> Send Email
+                  </ToolbarButton>
+                </div>
+              </div>
 
-        <DateField>
-          <label>Required Date</label>
-          <DatePickerFrame ref={requiredDateRef} $error={tabState.requiredDateError}>
-            <LocalizationProvider dateAdapter={AdapterDayjs}>
-              <DemoContainer components={['DatePicker']}>
-                <AppDatePicker
-                  label="Required Date"
-                  value={tabState.requiredDate && dayjs.isDayjs(tabState.requiredDate) ? tabState.requiredDate : null}
-                  onChange={(newValue) => {
-                    updateTab(activeTab, (prev) => ({
-                      ...prev,
-                      requiredDate: newValue && dayjs.isDayjs(newValue) ? newValue : null,
-                      requiredDateError: false,
-                    }));
-                    scheduleAutoSave(activeTab);
-                  }}
-                  format="YYYY-MM-DD"
-                />
-              </DemoContainer>
-            </LocalizationProvider>
-          </DatePickerFrame>
-        </DateField>
-
-        <DateField>
-          <label htmlFor="order-notes">Notes (optional)</label>
-          <SmallInput
-            id="order-notes"
-            type="text"
-            value={tabState.notes}
-            onChange={(e) => {
-              updateTab(activeTab, (prev) => ({ ...prev, notes: e.target.value }));
-              scheduleAutoSave(activeTab);
+              <TableScroll>
+                <ItemTable>
+                  <thead>
+                    <tr>
+                      <th style={{ width: 56 }}>S.NO</th>
+                      <th className="item-col">ITEMS</th>
+                      {showUnit && <th style={{ width: 90 }}>UNIT</th>}
+                      {aggCols.map((col) => (
+                        <th key={col.key}>{col.label}</th>
+                      ))}
+                      {showTotals && <th>ROW TOTAL</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {aggregateReport.entries.map((entry, idx) => {
+                      const showCat = entry.category && entry.category !== lastCat;
+                      lastCat = entry.category || lastCat;
+                      return (
+                        <React.Fragment key={entry.key || `${entry.catalog_item_id}-${idx}`}>
+                          {showCat && (
+                            <tr className="category-row">
+                              <td colSpan={2 + aggCols.length + (showUnit ? 1 : 0) + (showTotals ? 1 : 0)}>
+                                {entry.category}
+                              </td>
+                            </tr>
+                          )}
+                          <tr>
+                            <td className="sno-cell">{idx + 1}</td>
+                            <td className="item-name">{entry.item_name}</td>
+                            {showUnit && (
+                              <td style={{ textAlign: 'center' }}>{entry.unit || '-'}</td>
+                            )}
+                            {aggCols.map((col) => {
+                              const n = Number(entry.quantities?.[col.key]);
+                              return (
+                                <td key={col.key} className="num-cell">
+                                  {Number.isFinite(n) && n > 0 ? fmtNum(n) : ''}
+                                </td>
+                              );
+                            })}
+                            {showTotals && (
+                              <td className="num-cell total-cell">{fmtNum(entry.row_total || 0)}</td>
+                            )}
+                          </tr>
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                  {showTotals && (
+                    <tfoot>
+                      <tr>
+                        <td className="label-cell" colSpan={2 + (showUnit ? 1 : 0)}>TOTAL</td>
+                        {colTotals.map((t, i) => (
+                          <td key={aggCols[i].key}>{fmtNum(t)}</td>
+                        ))}
+                        <td>{fmtNum(grand)}</td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </ItemTable>
+              </TableScroll>
+            </>
+          );
+        })()
+      ) : (
+        <>
+      <Toolbar style={activeTab === 'other' ? { marginBottom: 12 } : undefined}>
+        {activeTab === 'other' ? (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 12,
+              width: '100%',
             }}
-            placeholder="Optional note..."
-            maxLength={255}
-          />
-        </DateField>
+          >
+            <div
+              ref={otherDateRef}
+              style={{
+                width: 220,
+                ...(tabState?.dateError
+                  ? {
+                      outline: '2px solid #dc2626',
+                      backgroundColor: '#fef2f2',
+                      borderRadius: 6,
+                    }
+                  : {}),
+              }}
+            >
+              <LocalizationProvider dateAdapter={AdapterDayjs}>
+                <DemoContainer components={['DatePicker']}>
+                  <AppDatePicker
+                    label="Select date"
+                    className="date-picker"
+                    value={dayjs.isDayjs(otherDate) ? otherDate : null}
+                    onChange={(newDate) => {
+                      setOtherDate(
+                        newDate && dayjs.isDayjs(newDate) ? newDate : dayjs()
+                      );
+                      updateTab('other', (prev) => ({
+                        ...prev,
+                        orderDate:
+                          newDate && dayjs.isDayjs(newDate)
+                            ? newDate
+                            : null,
+                        dateError: false,
+                      }));
+                    }}
+                    format="YYYY-MM-DD"
+                  />
+                </DemoContainer>
+              </LocalizationProvider>
+            </div>
 
-        <DateField>
-          <label htmlFor="saved-sheets-select">Saved Sheets</label>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <HistorySelect
-              id="saved-sheets-select"
-              aria-label="Saved Sheets"
-              value={tabState.sheetId ? String(tabState.sheetId) : ''}
-              onChange={(e) => {
-                const id = Number(e.target.value);
-                if (id) void handleLoadHistory(id);
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'center',
+                gap: 12,
+                flexWrap: 'wrap',
               }}
             >
-              <option value="">Saved Sheets</option>
-              {historyOptions.map((sheet) => (
-                <option key={sheet.id} value={sheet.id}>
-                  {formatSavedSheetLabel(sheet)}
-                </option>
-              ))}
-            </HistorySelect>
-            <ToolbarButton
-              type="button"
-              $bg="#b91c1c"
-              style={{ height: 38, padding: '0 14px' }}
-              disabled={!tabState.sheetId}
-              aria-label="Delete selected saved sheet"
-              onClick={() => {
-                if (tabState.sheetId) void handleDeleteHistory(tabState.sheetId);
+              <ToolbarButton type="button" $bg="#0f4c6c" style={{ height: 40 }} onClick={handlePrintOther} disabled={loading || printingOther}>
+                <FaPrint /> {printingOther ? 'Preparing print...' : 'Print'}
+              </ToolbarButton>
+              <ToolbarButton type="button" $bg="#0369a1" style={{ height: 40 }} onClick={handleDownloadExcelOther} disabled={loading}>
+                <FaFileExcel /> Download Excel
+              </ToolbarButton>
+              <ToolbarButton type="button" $bg="#ea580c" style={{ height: 40 }} onClick={openEmailModalOther} disabled={loading}>
+                <FaEnvelope /> Send Email
+              </ToolbarButton>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'center',
+                gap: 10,
+                flexWrap: 'wrap',
               }}
             >
-              <FaTrash size={13} /> Delete
-            </ToolbarButton>
+              <OtherInputNumber
+                type="text"
+                inputMode="decimal"
+                id="other-num-records"
+                placeholder="No of rows to be added"
+                ref={numRecordsRef}
+                style={{ width: 210, height: 40 }}
+                onChange={(e) => {
+                  e.target.value = e.target.value.replace(/[^0-9]/g, '');
+                }}
+                onWheel={(e) => e.currentTarget.blur()}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowUp' || e.key === 'ArrowDown')
+                    e.preventDefault();
+                }}
+              />
+              <OtherAddButton type="button" style={{ height: 40 }} onClick={handleOtherAddRows}>
+                Add
+              </OtherAddButton>
+            </div>
           </div>
-        </DateField>
+        ) : (
+          <>
+            <DateField>
+              <label>Order Date *</label>
+              <DatePickerFrame ref={orderDateRef} $error={tabState.dateError}>
+                <LocalizationProvider dateAdapter={AdapterDayjs}>
+                  <DemoContainer components={['DatePicker']}>
+                    <AppDatePicker
+                      label="Order Date"
+                      value={tabState.orderDate && dayjs.isDayjs(tabState.orderDate) ? tabState.orderDate : null}
+                      onChange={(newValue) => {
+                        updateTab(activeTab, (prev) => ({
+                          ...prev,
+                          orderDate: newValue && dayjs.isDayjs(newValue) ? newValue : null,
+                          dateError: false,
+                        }));
+                        scheduleAutoSave(activeTab);
+                      }}
+                      format="YYYY-MM-DD"
+                    />
+                  </DemoContainer>
+                </LocalizationProvider>
+              </DatePickerFrame>
+            </DateField>
+
+            <DateField>
+              <label>Required Date</label>
+              <DatePickerFrame ref={requiredDateRef} $error={tabState.requiredDateError}>
+                <LocalizationProvider dateAdapter={AdapterDayjs}>
+                  <DemoContainer components={['DatePicker']}>
+                    <AppDatePicker
+                      label="Required Date"
+                      value={tabState.requiredDate && dayjs.isDayjs(tabState.requiredDate) ? tabState.requiredDate : null}
+                      onChange={(newValue) => {
+                        updateTab(activeTab, (prev) => ({
+                          ...prev,
+                          requiredDate: newValue && dayjs.isDayjs(newValue) ? newValue : null,
+                          requiredDateError: false,
+                        }));
+                        scheduleAutoSave(activeTab);
+                      }}
+                      format="YYYY-MM-DD"
+                    />
+                  </DemoContainer>
+                </LocalizationProvider>
+              </DatePickerFrame>
+            </DateField>
+
+            <DateField style={{ justifyContent: 'flex-end' }}>
+              <ToolbarButton
+                type="button"
+                $bg="#0f4c6c"
+                style={{
+                  height: 44,
+                  padding: '0 28px',
+                  fontSize: 15,
+                  fontWeight: 700,
+                  minWidth: 130,
+                  justifyContent: 'center',
+                }}
+                onClick={openFetchModal}
+                disabled={loading}
+              >
+                Fetch
+              </ToolbarButton>
+            </DateField>
+          </>
+        )}
       </Toolbar>
 
-      <Toolbar>
-        <ToolbarButton type="button" $bg="#0f4c6c" onClick={handlePrint} disabled={loading || printing}>
-          <FaPrint /> {printing ? 'Preparing print...' : 'Print'}
-        </ToolbarButton>
-        <ToolbarButton type="button" $bg="#0369a1" onClick={handleDownloadExcel} disabled={loading}>
-          <FaFileExcel /> Download Excel
-        </ToolbarButton>
-        <ToolbarButton type="button" $bg="#ea580c" onClick={openEmailModal} disabled={loading}>
-          <FaEnvelope /> Send Email
-        </ToolbarButton>
-        <ToolbarButton type="button" $bg="#64748b" onClick={handleNewSheet}>
-          <FaFileAlt /> + New Sheet
-        </ToolbarButton>
-        <ToolbarButton type="button" $bg="#7c3aed" onClick={handleAddCatalogItem}>
-          <FaPlus /> Add Item
-        </ToolbarButton>
-        <SearchWrapper>
-          <FaSearch />
-          <SearchInput
-            type="search"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search items..."
-            aria-label="Search items"
-          />
-        </SearchWrapper>
-      </Toolbar>
+      {activeTab !== 'other' && (
+        <Toolbar>
+          <ToolbarButton type="button" $bg="#0f4c6c" onClick={handlePrint} disabled={loading || printing}>
+            <FaPrint /> {printing ? 'Preparing print...' : 'Print'}
+          </ToolbarButton>
+          <ToolbarButton type="button" $bg="#0369a1" onClick={handleDownloadExcel} disabled={loading}>
+            <FaFileExcel /> Download Excel
+          </ToolbarButton>
+          <ToolbarButton type="button" $bg="#ea580c" onClick={openEmailModal} disabled={loading}>
+            <FaEnvelope /> Send Email
+          </ToolbarButton>
+        </Toolbar>
+      )}
+
+      {activeTab !== 'other' && (
+        <Toolbar>
+          <ToolbarButton type="button" $bg="#15803d" onClick={() => void handleSubmitSheet()} disabled={loading}>
+            Submit
+          </ToolbarButton>
+          <ToolbarButton type="button" $bg="#7c3aed" onClick={handleAddCatalogItem}>
+            <FaPlus /> Add Item
+          </ToolbarButton>
+          <SearchWrapper>
+            <FaSearch />
+            <SearchInput
+              type="search"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search items..."
+              aria-label="Search items"
+            />
+          </SearchWrapper>
+        </Toolbar>
+      )}
 
       {loading ? (
         <StatusText>Loading {config.label} items...</StatusText>
-      ) : catalog.length === 0 ? (
-        <StatusText>No items found for this list yet.</StatusText>
+      ) : activeTab === 'other' ? (
+        <TableScroll>
+          <ItemTable style={{ tableLayout: 'fixed', width: '100%' }}>
+            <thead>
+              <tr>
+                <th style={{ width: 60, textAlign: 'center' }}>S.NO</th>
+                <th className="item-col" style={{ width: '52%' }}>ITEM NAME</th>
+                <th style={{ width: '18%' }}>QUANTITY</th>
+                <th style={{ width: '18%' }}>UNIT</th>
+                <th style={{ width: 105, textAlign: 'center' }}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tabState?.rows.map((row, idx) => {
+                const rowError = tabState?.rowErrors?.[idx];
+                const itemError = rowError?.item_name;
+                const qtyError = rowError?.quantity;
+                const inputBaseStyle = {
+                  width: '100%',
+                  height: 36,
+                  boxSizing: 'border-box',
+                  padding: '6px 10px',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 4,
+                  fontSize: 14,
+                  background: '#ffffff',
+                };
+                return (
+                  <tr key={idx} data-other-row={idx} style={rowError ? ROW_ERROR_STYLE : undefined}>
+                    <td className="sno-cell">{idx + 1}</td>
+                    <td>
+                      <input
+                        type="text"
+                        name={`other-item_name`}
+                        value={row.item_name}
+                        onChange={(e) => handleOtherRowChange(idx, 'item_name', e.target.value)}
+                        style={itemError ? { ...inputBaseStyle, ...FIELD_ERROR_STYLE } : inputBaseStyle}
+                        aria-invalid={Boolean(itemError)}
+                        title={itemError}
+                        placeholder="Item name"
+                      />
+                    </td>
+                    <td className="num-cell">
+                      <input
+                        type="text"
+                        name={`other-quantity`}
+                        inputMode="decimal"
+                        value={row.quantity}
+                        onChange={(e) => handleOtherRowChange(idx, 'quantity', e.target.value)}
+                        onWheel={(e) => e.currentTarget.blur()}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault();
+                          // Enter commits the row and adds a new one (fast multi-entry).
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleOtherAddRow();
+                          }
+                        }}
+                        style={qtyError ? { ...inputBaseStyle, textAlign: 'right', ...FIELD_ERROR_STYLE } : { ...inputBaseStyle, textAlign: 'right' }}
+                        aria-invalid={Boolean(qtyError)}
+                        title={qtyError}
+                        placeholder="0"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        name={`other-unit`}
+                        value={row.unit}
+                        onChange={(e) => handleOtherRowChange(idx, 'unit', e.target.value)}
+                        style={inputBaseStyle}
+                        placeholder="Unit"
+                      />
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      <RemoveBtn
+                        type="button"
+                        onClick={() => handleOtherRemoveRow(idx)}
+                        aria-label={`Remove row ${idx + 1}`}
+                      >
+                        <FaTrash size={12} /> Remove
+                      </RemoveBtn>
+                    </td>
+                  </tr>
+                );
+              })}
+              {tabState?.rows.length === 0 && (
+                <tr>
+                  <td colSpan={5}>No items yet. Click + Add Row to add items.</td>
+                </tr>
+              )}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td className="label-cell" colSpan={2}>
+                  {`Total Items: ${tabState?.rows.reduce((sum, r) => {
+                    const q = Number(r.quantity);
+                    return sum + (String(r.item_name).trim() !== '' && Number.isFinite(q) && q >= 0 ? 1 : 0);
+                  }, 0)}`}
+                </td>
+                <td className="label-cell" colSpan={2}>
+                  {`Total Quantity: ${fmtNum(
+                    tabState?.rows.reduce((sum, r) => {
+                      const q = Number(r.quantity);
+                      return sum + (Number.isFinite(q) && q >= 0 ? q : 0);
+                    }, 0)
+                  )}`}
+                </td>
+                <td />
+              </tr>
+            </tfoot>
+          </ItemTable>
+        </TableScroll>
       ) : (
         <TableScroll>
           <ItemTable>
@@ -2022,7 +3336,7 @@ function OrderLists() {
                 {columns.map((col) => (
                   <th key={col.key}>{col.label}</th>
                 ))}
-                <th>ROW TOTAL</th>
+                {config.showTotals && <th>ROW TOTAL</th>}
               </tr>
             </thead>
             <tbody>
@@ -2030,7 +3344,7 @@ function OrderLists() {
                 <React.Fragment key={section.category || '__none__'}>
                   {section.category && (
                     <tr className="category-row">
-                      <td colSpan={3 + columns.length + (config.showUnit ? 1 : 0)}>{section.category}</td>
+                      <td colSpan={2 + columns.length + (config.showUnit ? 1 : 0) + (config.showTotals ? 1 : 0)}>{section.category}</td>
                     </tr>
                   )}
                   {section.items.map((item) => {
@@ -2047,6 +3361,7 @@ function OrderLists() {
                         entry={entry}
                         columns={columns}
                         showUnit={config.showUnit}
+                        showTotals={config.showTotals}
                         units={units}
                         rowTotal={rowTotalValue}
                         rowError={tabState.rowErrors?.[item.id] || null}
@@ -2067,21 +3382,23 @@ function OrderLists() {
               ))}
               {visibleItems.length === 0 && (
                 <tr>
-                  <td colSpan={3 + columns.length + (config.showUnit ? 1 : 0)}>No items match your search.</td>
+                  <td colSpan={2 + columns.length + (config.showUnit ? 1 : 0) + (config.showTotals ? 1 : 0)}>No items match your search.</td>
                 </tr>
               )}
             </tbody>
-            <tfoot>
-              <tr>
-                <td className="label-cell" colSpan={2 + (config.showUnit ? 1 : 0)}>
-                  TOTAL
-                </td>
-                {columns.map((col) => (
-                  <td key={col.key}>{fmtNum(columnTotals[col.key] || 0)}</td>
-                ))}
-                <td>{fmtNum(grandTotal)}</td>
-              </tr>
-            </tfoot>
+            {config.showTotals && (
+              <tfoot>
+                <tr>
+                  <td className="label-cell" colSpan={2 + (config.showUnit ? 1 : 0)}>
+                    TOTAL
+                  </td>
+                  {columns.map((col) => (
+                    <td key={col.key}>{fmtNum(columnTotals[col.key] || 0)}</td>
+                  ))}
+                  <td>{fmtNum(grandTotal)}</td>
+                </tr>
+              </tfoot>
+            )}
           </ItemTable>
         </TableScroll>
       )}
@@ -2132,7 +3449,7 @@ function OrderLists() {
                       {previewColumns.map((col) => (
                         <th key={col.key}>{col.label}</th>
                       ))}
-                      <th>ROW TOTAL</th>
+                      {config.showTotals && <th>ROW TOTAL</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -2140,7 +3457,7 @@ function OrderLists() {
                       <React.Fragment key={`${section.category || '__none__'}-preview`}>
                         {section.category && (
                           <tr className="category-row">
-                            <td colSpan={3 + previewColumns.length + (config.showUnit ? 1 : 0)}>
+                            <td colSpan={2 + previewColumns.length + (config.showUnit ? 1 : 0) + (config.showTotals ? 1 : 0)}>
                               {section.category}
                             </td>
                           </tr>
@@ -2162,39 +3479,215 @@ function OrderLists() {
                                 </td>
                               );
                             })}
-                            <td className="num">{fmtNum(previewRowTotal(entry) || Number(entry.row_total || 0))}</td>
+                            {config.showTotals && (
+                              <td className="num">{fmtNum(previewRowTotal(entry) || Number(entry.row_total || 0))}</td>
+                            )}
                           </tr>
                         ))}
                       </React.Fragment>
                     ))}
                     {previewEntries.length === 0 && (
                       <tr>
-                        <td colSpan={3 + previewColumns.length + (config.showUnit ? 1 : 0)}>
+                        <td colSpan={2 + previewColumns.length + (config.showUnit ? 1 : 0) + (config.showTotals ? 1 : 0)}>
                           No items in this order list.
                         </td>
                       </tr>
                     )}
                   </tbody>
-                  <tfoot>
-                    <tr>
-                      <td className="label-cell" colSpan={2 + (config.showUnit ? 1 : 0)}>
-                        TOTAL
-                      </td>
-                      {previewColumns.map((col) => (
-                        <td key={col.key}>{fmtNum(previewColumnTotals[col.key] || 0)}</td>
-                      ))}
-                      <td>{fmtNum(previewGrandTotal)}</td>
-                    </tr>
-                  </tfoot>
+                  {config.showTotals && (
+                    <tfoot>
+                      <tr>
+                        <td className="label-cell" colSpan={2 + (config.showUnit ? 1 : 0)}>
+                          TOTAL
+                        </td>
+                        {previewColumns.map((col) => (
+                          <td key={col.key}>{fmtNum(previewColumnTotals[col.key] || 0)}</td>
+                        ))}
+                        <td>{fmtNum(previewGrandTotal)}</td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </PrintPreviewTable>
-                <div style={{ textAlign: 'right', fontWeight: 700, color: '#164863', marginTop: 10, fontSize: 14 }}>
-                  {`Grand Total: ${fmtNum(previewGrandTotal)}`}
-                </div>
+                {config.showTotals && (
+                  <div style={{ textAlign: 'right', fontWeight: 700, color: '#164863', marginTop: 10, fontSize: 14 }}>
+                    {`Grand Total: ${fmtNum(previewGrandTotal)}`}
+                  </div>
+                )}
             </>
           )}
         </PrintPreviewRoot>
       </div>
 
+      {/* Hidden printable area for "Other Orders" (stateless). */}
+      <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', top: 0, width: '1100px' }}>
+        <PrintPreviewRoot ref={otherPreviewRef}>
+          {activeTab === 'other' && (
+            <>
+              <div style={{ textAlign: 'center' }}>
+                <div style={{ fontSize: 20, fontWeight: 700, color: '#164863' }}>
+                  R.M.K. GROUP OF INSTITUTIONS
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#164863', marginTop: 4 }}>
+                  FOOD MANAGEMENT SYSTEM
+                </div>
+                <div style={{ fontSize: 16, fontWeight: 700, color: '#164863', marginTop: 6 }}>
+                  OTHER ORDERS
+                </div>
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                  margin: '14px 0 10px',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: '#164863',
+                }}
+              >
+                <span>{`Date: ${formatPickerDate(tabsState.other.orderDate) || '-'}`}</span>
+              </div>
+              <PrintPreviewTable>
+                <thead>
+                  <tr>
+                    <th style={{ width: 50 }}>S.NO</th>
+                    <th className="item-col" style={{ minWidth: 240 }}>ITEM NAME</th>
+                    <th style={{ width: 120 }}>QUANTITY</th>
+                    <th style={{ width: 110 }}>UNIT</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tabsState.other.rows.map((row, idx) => {
+                    const qty = Number(row.quantity);
+                    return (
+                      <tr key={idx}>
+                        <td className="sno">{idx + 1}</td>
+                        <td>{row.item_name || '-'}</td>
+                        <td className="num">{Number.isFinite(qty) && qty >= 0 ? fmtNum(qty) : ''}</td>
+                        <td className="center">{row.unit || '-'}</td>
+                      </tr>
+                    );
+                  })}
+                  {tabsState.other.rows.length === 0 && (
+                    <tr>
+                      <td colSpan={4}>No items in this order.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </PrintPreviewTable>
+            </>
+          )}
+        </PrintPreviewRoot>
+      </div>
+        </>
+      )}
+
+      {/* Hidden printable area for Aggregated Report (read-only). */}
+      <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', top: 0, width: '1100px' }}>
+        <PrintPreviewRoot ref={aggregatePreviewRef}>
+          {aggregateReport && (() => {
+            const isSoap = aggregateReport.listType === 'soap';
+            const aggCols = isSoap ? SOAP_COLUMNS : PURCHASE_COLUMNS;
+            const showUnit = !isSoap;
+            const showTotals = isSoap;
+            const summaryTitle = isSoap ? 'SOAP LIST SUMMARY' : 'PURCHASE ORDER SUMMARY';
+            const colTotals = aggCols.map((col) =>
+              aggregateReport.entries.reduce((sum, e) => sum + (Number(e.quantities?.[col.key]) || 0), 0)
+            );
+            const grand = colTotals.reduce((s, v) => s + v, 0);
+            let lastCat = undefined;
+            return (
+              <>
+                <div style={{ textAlign: 'center' }}>
+                  <div style={{ fontSize: 20, fontWeight: 700, color: '#164863' }}>
+                    R.M.K. GROUP OF INSTITUTIONS
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: '#164863', marginTop: 4 }}>
+                    FOOD MANAGEMENT SYSTEM
+                  </div>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: '#164863', marginTop: 6 }}>
+                    {summaryTitle}
+                  </div>
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    margin: '14px 0 10px',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: '#164863',
+                  }}
+                >
+                  <span>{`From: ${formatDMY(aggregateReport.from)} to ${formatDMY(aggregateReport.to)}`}</span>
+                  <span>{`Sheets Combined: ${aggregateReport.sheetCount}`}</span>
+                </div>
+                <PrintPreviewTable>
+                  <thead>
+                    <tr>
+                      <th>S.NO</th>
+                      <th className="item-col">ITEMS</th>
+                      {showUnit && <th>UNIT</th>}
+                      {aggCols.map((col) => (
+                        <th key={col.key}>{col.label}</th>
+                      ))}
+                      {showTotals && <th>ROW TOTAL</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {aggregateReport.entries.map((entry, idx) => {
+                      const showCat = entry.category && entry.category !== lastCat;
+                      lastCat = entry.category || lastCat;
+                      return (
+                        <React.Fragment key={`${entry.key || entry.catalog_item_id}-agg-print`}>
+                          {showCat && (
+                            <tr className="category-row">
+                              <td colSpan={2 + aggCols.length + (showUnit ? 1 : 0) + (showTotals ? 1 : 0)}>
+                                {entry.category}
+                              </td>
+                            </tr>
+                          )}
+                          <tr>
+                            <td className="sno">{idx + 1}</td>
+                            <td>{entry.item_name}</td>
+                            {showUnit && <td className="center">{entry.unit || '-'}</td>}
+                            {aggCols.map((col) => {
+                              const n = Number(entry.quantities?.[col.key]);
+                              return (
+                                <td key={col.key} className="num">
+                                  {Number.isFinite(n) && n > 0 ? fmtNum(n) : ''}
+                                </td>
+                              );
+                            })}
+                            {showTotals && <td className="num">{fmtNum(entry.row_total || 0)}</td>}
+                          </tr>
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                  {showTotals && (
+                    <tfoot>
+                      <tr>
+                        <td className="label-cell" colSpan={2 + (showUnit ? 1 : 0)}>TOTAL</td>
+                        {colTotals.map((t, i) => (
+                          <td key={aggCols[i].key}>{fmtNum(t)}</td>
+                        ))}
+                        <td>{fmtNum(grand)}</td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </PrintPreviewTable>
+                {showTotals && (
+                  <div style={{ textAlign: 'right', fontWeight: 700, color: '#164863', marginTop: 10, fontSize: 14 }}>
+                    {`Grand Total: ${fmtNum(grand)}`}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </PrintPreviewRoot>
+      </div>
 
       {emailModalOpen && (
         <EmailModalOverlay className="no-print" onClick={closeEmailModal}>
@@ -2234,15 +3727,127 @@ function OrderLists() {
             </EmailAttachmentInfo>
 
             <EmailModalActions>
-              <EmailCancelButton onClick={closeEmailModal} disabled={isSendingEmail}>
+              <EmailCancelButton onClick={() => { setIsAggregateEmail(false); closeEmailModal(); }} disabled={isSendingEmail}>
                 Cancel
               </EmailCancelButton>
-              <EmailSendModalButton onClick={handleSendEmail} disabled={isSendingEmail}>
+              <EmailSendModalButton
+                onClick={isAggregateEmail ? handleSendAggregateEmail : activeTab === 'other' ? handleSendEmailOther : handleSendEmail}
+                disabled={isSendingEmail}
+              >
                 {isSendingEmail ? 'Sending...' : 'Send Email'}
               </EmailSendModalButton>
             </EmailModalActions>
           </EmailModal>
         </EmailModalOverlay>
+      )}
+
+      {fetchModalOpen && (
+        <FetchModalOverlay onClick={closeFetchModal}>
+          <FetchModalCard onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Fetch ${config.label}`}>
+            <FetchModalHeader>
+              <h3>{`Fetch ${config.label}`}</h3>
+              <button type="button" onClick={closeFetchModal} aria-label="Close modal">×</button>
+            </FetchModalHeader>
+
+            <FetchPresetRow>
+              <FetchPresetBtn
+                type="button"
+                onClick={() => {
+                  setFetchFromDate(dayjs().startOf('month'));
+                  setFetchToDate(dayjs().endOf('month'));
+                  setFetchError('');
+                  setFetchResults(null);
+                }}
+              >
+                This Month
+              </FetchPresetBtn>
+              <FetchPresetBtn
+                type="button"
+                onClick={() => {
+                  const prev = dayjs().subtract(1, 'month');
+                  setFetchFromDate(prev.startOf('month'));
+                  setFetchToDate(prev.endOf('month'));
+                  setFetchError('');
+                  setFetchResults(null);
+                }}
+              >
+                Previous Month
+              </FetchPresetBtn>
+            </FetchPresetRow>
+
+            <FetchDateRow>
+              <LocalizationProvider dateAdapter={AdapterDayjs}>
+                <DemoContainer components={['DatePicker']}>
+                  <AppDatePicker
+                    label="From Date"
+                    value={fetchFromDate}
+                    onChange={(val) => {
+                      setFetchFromDate(val && dayjs.isDayjs(val) ? val : null);
+                      setFetchError('');
+                    }}
+                    format="YYYY-MM-DD"
+                  />
+                </DemoContainer>
+              </LocalizationProvider>
+              <LocalizationProvider dateAdapter={AdapterDayjs}>
+                <DemoContainer components={['DatePicker']}>
+                  <AppDatePicker
+                    label="To Date"
+                    value={fetchToDate}
+                    onChange={(val) => {
+                      setFetchToDate(val && dayjs.isDayjs(val) ? val : null);
+                      setFetchError('');
+                    }}
+                    format="YYYY-MM-DD"
+                  />
+                </DemoContainer>
+              </LocalizationProvider>
+            </FetchDateRow>
+
+            {fetchError && (
+              <div style={{ color: '#dc2626', fontSize: 13, fontWeight: 600, marginBottom: 12 }}>
+                {fetchError}
+              </div>
+            )}
+
+            <FetchSubmitBtn type="button" onClick={() => void handleFetchRange()} disabled={fetchLoading}>
+              {fetchLoading ? 'Fetching...' : 'Fetch Sheets'}
+            </FetchSubmitBtn>
+
+            {Array.isArray(fetchResults) && fetchResults.length === 0 && !fetchError && (
+              <div style={{ marginTop: 14, textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+                {`No non-zero entries found between ${formatPickerDate(fetchFromDate) || ''} and ${formatPickerDate(fetchToDate) || ''}.`}
+              </div>
+            )}
+
+            {Array.isArray(fetchResults) && fetchResults.length > 1 && (
+              <FetchResultList>
+                {fetchResults.map((sheet) => (
+                  <FetchResultRow
+                    key={sheet.id}
+                    type="button"
+                    onClick={async () => {
+                      closeFetchModal();
+                      await handleLoadHistory(sheet.id);
+                    }}
+                  >
+                    <div className="meta">
+                      <span className="date">{`Order Date: ${formatDMY(sheet.order_date)}`}</span>
+                      <span className="sub">
+                        {sheet.required_date ? `Required Date: ${formatDMY(sheet.required_date)}` : 'No Required Date'}
+                      </span>
+                    </div>
+                    <span className="badge">
+                      {activeTab === 'soap'
+                        ? `Total: ${Number(sheet.grand_total || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+                        : `${Number(sheet.entry_count || 0)} items`}
+                    </span>
+                  </FetchResultRow>
+                ))}
+              </FetchResultList>
+            )}
+          </FetchModalCard>
+        </FetchModalOverlay>
       )}
 
       <ToastContainer position="top-right" autoClose={4000} />
