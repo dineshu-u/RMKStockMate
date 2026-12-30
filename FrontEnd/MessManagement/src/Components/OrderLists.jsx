@@ -3098,6 +3098,10 @@ function OrderLists() {
                 onKeyDown={(e) => {
                   if (e.key === 'ArrowUp' || e.key === 'ArrowDown')
                     e.preventDefault();
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleOtherAddRows();
+                  }
                 }}
               />
               <OtherAddButton type="button" style={{ height: 40 }} onClick={handleOtherAddRows}>

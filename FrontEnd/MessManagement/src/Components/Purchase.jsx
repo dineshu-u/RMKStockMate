@@ -872,6 +872,12 @@ const Purchase = () => {
             id='num-records'
             placeholder='No of rows to be added'
             ref={numRecordsRef}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddRows();
+              }
+            }}
           />
         </Records>
         <AddButton onClick={handleAddRows}>Add</AddButton>
