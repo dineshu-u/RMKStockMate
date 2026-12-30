@@ -2067,9 +2067,14 @@ function OrderLists() {
   // Print/Email need a persisted sheet: flush the pending auto-save,
   // then surface why it cannot save yet (missing date / no quantities).
   const flushAndGetSheetId = async () => {
-    const id = await flushAutoSave(activeTab);
+    let id = await flushAutoSave(activeTab);
     if (id) return id;
-    const built = buildSheetPayload(activeTab, tabState);
+    const built = buildSheetPayload(activeTab, latestTabsStateRef.current[activeTab] || tabState);
+    if (!built.error) {
+      dirtyTabsRef.current[activeTab] = true;
+      id = await flushAutoSave(activeTab);
+      if (id) return id;
+    }
     if (built.error === 'date') {
       updateTab(activeTab, (prev) => ({ ...prev, dateError: true }));
       toast.error(`Please select the Order Date for the ${config.label}.`);
