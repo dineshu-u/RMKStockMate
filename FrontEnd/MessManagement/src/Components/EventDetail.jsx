@@ -106,6 +106,12 @@ const EventCard = styled.div`
     padding: 6px 10px !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+
+    &.print-small-event {
+      display: flex !important;
+      flex-direction: column !important;
+      min-height: 268mm !important;
+    }
   }
 `;
 
@@ -323,6 +329,14 @@ const MealsList = styled.div`
      as a block (flex/grid remain only inside each meal card). */
   @media print {
     display: block !important;
+
+    ${EventCard}.print-small-event & {
+      flex: 1 1 auto !important;
+      display: flex !important;
+      flex-direction: column !important;
+      justify-content: space-between !important;
+      gap: 14px !important;
+    }
   }
 `;
 
@@ -333,18 +347,42 @@ const MealCard = styled.div`
   overflow: hidden;
   box-shadow: 0 1px 3px rgba(15, 55, 86, 0.04);
 
-  /* Each individual meal block stays together on one page (tightened
-     print sizes below make even a 20+ item Lunch fit a portrait page);
-     if it cannot fit the leftover space it moves cleanly to the next
-     page. The outer event/date wrappers carry no such avoidance, so
+  /* Each individual meal block stays together on one page;
+     density classes auto-scale print sizes based on item count.
+     The outer event/date wrappers carry no break avoidance, so
      the header, date, and first meal still start on page 1. */
   @media print {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
     width: 100% !important;
-    margin-bottom: 8px;
+    margin-bottom: 10px;
 
     &:last-child {
+      margin-bottom: 0;
+    }
+
+    &.density-spacious {
+      margin-bottom: 14px;
+    }
+    &.density-medium {
+      margin-bottom: 10px;
+    }
+    &.density-compact {
+      margin-bottom: 8px;
+    }
+
+    /* Large events: put each meal type on its own page, keeping
+       the first meal directly under the Event Header + Date on Page 1. */
+    ${EventCard}.print-large-event &:not(:first-child) {
+      break-before: page !important;
+      page-break-before: always !important;
+    }
+
+    /* Small events: allow meal cards to stretch gently to fill the page. */
+    ${EventCard}.print-small-event & {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
       margin-bottom: 0;
     }
   }
@@ -372,6 +410,23 @@ const MealHeader = styled.div`
     padding: 6px 10px;
     break-after: avoid !important;
     page-break-after: avoid !important;
+
+    ${MealCard}.density-spacious & {
+      font-size: 19px;
+      padding: 10px 16px;
+    }
+    ${EventCard}.print-small-event & {
+      font-size: 21px;
+      padding: 12px 18px;
+    }
+    ${MealCard}.density-medium & {
+      font-size: 16px;
+      padding: 8px 12px;
+    }
+    ${MealCard}.density-compact & {
+      font-size: 14px;
+      padding: 6px 10px;
+    }
   }
 `;
 
@@ -430,6 +485,16 @@ const MenuRows = styled.div`
   @media print {
     display: block !important;
     padding: 6px 10px;
+
+    ${MealCard}.density-spacious & {
+      padding: 12px 16px;
+    }
+    ${MealCard}.density-medium & {
+      padding: 9px 12px;
+    }
+    ${MealCard}.density-compact & {
+      padding: 6px 8px;
+    }
   }
 `;
 
@@ -443,6 +508,16 @@ const MenuSection = styled.div`
     break-inside: avoid !important;
     page-break-inside: avoid !important;
     margin-bottom: 6px;
+
+    ${MealCard}.density-spacious & {
+      margin-bottom: 12px;
+    }
+    ${MealCard}.density-medium & {
+      margin-bottom: 9px;
+    }
+    ${MealCard}.density-compact & {
+      margin-bottom: 6px;
+    }
 
     &:last-child {
       margin-bottom: 0;
@@ -463,6 +538,23 @@ const MenuSectionHeader = styled.div`
     padding: 6px 10px;
     break-after: avoid !important;
     page-break-after: avoid !important;
+
+    ${MealCard}.density-spacious & {
+      font-size: 15.5px;
+      padding: 9px 14px;
+    }
+    ${EventCard}.print-small-event & {
+      font-size: 17px;
+      padding: 10px 16px;
+    }
+    ${MealCard}.density-medium & {
+      font-size: 13.5px;
+      padding: 7px 12px;
+    }
+    ${MealCard}.density-compact & {
+      font-size: 12px;
+      padding: 5px 8px;
+    }
   }
 `;
 
@@ -472,6 +564,16 @@ const MenuSectionBody = styled.div`
 
   @media print {
     padding: 6px 10px;
+
+    ${MealCard}.density-spacious & {
+      padding: 12px 16px;
+    }
+    ${MealCard}.density-medium & {
+      padding: 9px 12px;
+    }
+    ${MealCard}.density-compact & {
+      padding: 6px 8px;
+    }
   }
 `;
 
@@ -488,11 +590,24 @@ const MenuMiddleRow = styled.div`
   /* Exact on-screen side-by-side columns in print, not the stacked
      small-screen layout the portrait width would otherwise trigger. */
   @media print {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: ${(p) => (p.$single ? '1fr' : '1fr 1fr')};
     gap: 8px;
     margin-bottom: 6px;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+
+    ${MealCard}.density-spacious & {
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    ${MealCard}.density-medium & {
+      gap: 9px;
+      margin-bottom: 9px;
+    }
+    ${MealCard}.density-compact & {
+      gap: 6px;
+      margin-bottom: 6px;
+    }
   }
 `;
 
@@ -516,6 +631,27 @@ const MenuItemRow = styled.div`
     padding: 2px 0;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+
+    ${MealCard}.density-spacious & {
+      font-size: 14px;
+      line-height: 1.4;
+      padding: 5px 0;
+    }
+    ${EventCard}.print-small-event & {
+      font-size: 15px;
+      line-height: 1.45;
+      padding: 6px 0;
+    }
+    ${MealCard}.density-medium & {
+      font-size: 12.5px;
+      line-height: 1.3;
+      padding: 3.5px 0;
+    }
+    ${MealCard}.density-compact & {
+      font-size: 11px;
+      line-height: 1.2;
+      padding: 2px 0;
+    }
   }
 
   strong {
@@ -652,6 +788,12 @@ const EventDetail = () => {
   const nonEmptyMeals = sortMealsByTypeOrder(
     menuData.filter((meal) => Array.isArray(meal?.items) && meal.items.length > 0)
   );
+  const totalEventItems = nonEmptyMeals.reduce(
+    (sum, meal) => sum + (Array.isArray(meal?.items) ? meal.items.length : 0),
+    0
+  );
+  const isSmallEvent = nonEmptyMeals.length <= 2 && totalEventItems <= 14;
+  const eventPrintClass = isSmallEvent ? 'print-small-event' : 'print-large-event';
   const { formattedDate, weekday } = parseEventDateInfo(event.event_date, event.day);
 
   const attachmentFileName = `RMKStockMate_event_${String(event?.event_name || 'event').replace(/[^a-z0-9]+/gi, '_')}_${String(event?.event_date || '').slice(0, 10)}.pdf`;
@@ -818,7 +960,7 @@ const EventDetail = () => {
         </div>
       )}
 
-      <EventCard ref={componentRef}>
+      <EventCard ref={componentRef} className={eventPrintClass}>
         <PrintHeader>
           <div className="logo-title-row">
             <img src={Logo} alt="RMK Logo" />
@@ -873,6 +1015,17 @@ const EventDetail = () => {
             const groups = groupMealItemsBySection(items);
             const sectionByKey = Object.fromEntries(EVENT_MENU_SECTIONS.map((s) => [s.key, s]));
             const has = (key) => groups[key].length > 0;
+            const visibleItemCount = EVENT_MENU_SECTIONS.reduce(
+              (sum, s) => sum + (groups[s.key]?.length || 0),
+              0
+            );
+            const densityClass =
+              visibleItemCount <= 8
+                ? 'density-spacious'
+                : visibleItemCount <= 15
+                  ? 'density-medium'
+                  : 'density-compact';
+            const onlyOneMiddle = has('non_veg') !== has('veg');
             const renderSection = (section, style) => (
               <MenuSection key={section.key} style={{ borderColor: `${section.color}33`, ...style }}>
                 <MenuSectionHeader $color={section.color}>{section.label}</MenuSectionHeader>
@@ -888,7 +1041,7 @@ const EventDetail = () => {
             );
 
             return (
-              <MealCard key={index}>
+              <MealCard key={index} className={densityClass}>
                 <MealHeader>
                   <FaUtensils className="meal-header-icon" />
                   <span>{meal.mealType || 'Meal'}</span>
@@ -918,9 +1071,9 @@ const EventDetail = () => {
                 <MenuRows>
                   {has('sweets') && renderSection(sectionByKey.sweets, centeredSectionStyle)}
                   {(has('non_veg') || has('veg')) && (
-                    <MenuMiddleRow>
-                      {has('non_veg') ? renderSection(sectionByKey.non_veg) : <span aria-hidden="true" />}
-                      {has('veg') ? renderSection(sectionByKey.veg) : <span aria-hidden="true" />}
+                    <MenuMiddleRow $single={onlyOneMiddle}>
+                      {has('non_veg') && renderSection(sectionByKey.non_veg)}
+                      {has('veg') && renderSection(sectionByKey.veg)}
                     </MenuMiddleRow>
                   )}
                   {has('common') && renderSection(sectionByKey.common, centeredSectionStyle)}
